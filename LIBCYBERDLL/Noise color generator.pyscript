@@ -39,9 +39,9 @@ def generateNoise(color, volume):
         b3 = 0.86650 * b3 + white * 0.3104856
         b4 = 0.55000 * b4 + white * 0.5329522
         b5 = -0.7616 * b5 - white * 0.0168980
+        b6 = white * 0.115926
         pink = (b0 + b1 + b2 + b3 + b4 + b5 + b6 +
                 white * 0.5362) * 0.11
-        b6 = white * 0.115926
         value = pink
       elif color == 2:
         brown = 0.9995 * brown + white * 0.015
