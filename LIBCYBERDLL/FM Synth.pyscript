@@ -104,17 +104,17 @@ def createDialog():
   form.AddInputCombo('Modulator waveform', 'Sine,Triangle,Square,Saw', 0)
   form.AddInputKnob('Feedback', 0.0, 0, 1)
   form.endGroup()
-  form.AddGroup('Envelope')
+  form.addGroup('Envelope')
   form.AddInputKnob('Attack (ms)', 5, 0, 2000)
   form.AddInputKnob('Decay (ms)', 180, 0, 4000)
   form.AddInputKnob('Sustain', 0.55, 0, 1)
   form.AddInputKnob('Release (ms)', 250, 0, 4000)
-  form.EndGroup()
-  form.AddGroup('Output')
+  form.endGroup()
+  form.addGroup('Output')
   form.AddInputKnob('Stereo detune (cents)', 4, 0, 50)
   form.AddInputKnob('Volume', 0.8, 0, 1)
   form.AddInputKnob('Duration (ms, empty sample)', 3000, 100, 30000)
-  form.EndGroup()
+  form.endGroup()
   return form
 
 def apply(form):
