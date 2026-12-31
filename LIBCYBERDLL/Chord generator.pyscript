@@ -1,0 +1,78 @@
+from enveditor import *
+import math
+
+CHORDS = [
+  [0, 4, 7],
+  [0, 3, 7],
+  [0, 3, 6],
+  [0, 4, 8],
+  [0, 2, 7],
+  [0, 5, 7],
+  [0, 4, 7, 11],
+  [0, 3, 7, 10],
+  [0, 4, 7, 10],
+  [0, 7]
+]
+
+def generateChord(root_frequency, chord_type, volume):
+  if EditorSample.Length <= 0:
+    EditorSample.Length = round(EditorSample.MSToSamples(1000))
+    x1 = 0
+    x2 = EditorSample.Length - 1
+  else:
+    x1 = Editor.SelectionStartS
+    x2 = Editor.SelectionEndS
+
+  count = x2 - x1 + 1
+  sr = float(EditorSample.SampleRate)
+  if count <= 0 or sr <= 0:
+    return
+
+  intervals = CHORDS[max(0, min(len(CHORDS) - 1, chord_type))]
+  frequencies = []
+  phases = []
+  for semitones in intervals:
+    frequency = root_frequency * math.pow(2.0, semitones / 12.0)
+    if frequency < sr * 0.5:
+      frequencies.append(frequency)
+      phases.append(0.0)
+
+  if len(frequencies) == 0:
+    Utils.ShowMessage('The selected chord is above the sample rate Nyquist limit.')
+    return
+
+  steps = []
+  for frequency in frequencies:
+    steps.append(2.0 * math.pi * frequency / sr)
+
+  volume = max(0.0, min(1.0, volume))
+  fade_samples = max(1, round(sr * 0.005))
+  scale = volume / float(len(frequencies))
+
+  for i in range(count):
+    if i % 10000 == 0:
+      Utils.ProgressMsg('Generating chord', i, count)
+
+    value = 0.0
+    for j in range(len(frequencies)):
+      value += math.sin(phases[j])
+      phases[j] += steps[j]
+
+    envelope = min(1.0, float(i) / fade_samples,
+                   float(count - 1 - i) / fade_samples)
+    value = value * scale * max(0.0, envelope)
+
+    for c in range(EditorSample.NumChans):
+      EditorSample.SetSampleAt(x1 + i, c, value)
+
+def createDialog():
+  form = ScriptDialog('Chord Generator', 'Builds a sustained chord by additive synthesis.')
+  form.AddInputKnob('Root frequency (Hz)', 220, 20, 2000)
+  form.AddInputCombo('Chord', 'Major,Minor,Diminished,Augmented,Suspended 2,Suspended 4,Major 7,Minor 7,Dominant 7,Power', 0)
+  form.AddInputKnob('Volume', 0.75, 0, 1)
+  return form
+
+def apply(form):
+  generateChord(form.GetInputValue('Root frequency (Hz)'),
+                round(form.GetInputValue('Chord')),
+                form.GetInputValue('Volume'))

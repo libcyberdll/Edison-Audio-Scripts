@@ -1,0 +1,90 @@
+from enveditor import *
+import math
+
+DTMF = {
+  '1': (697.0, 1209.0),
+  '2': (697.0, 1336.0),
+  '3': (697.0, 1477.0),
+  '4': (770.0, 1209.0),
+  '5': (770.0, 1336.0),
+  '6': (770.0, 1477.0),
+  '7': (852.0, 1209.0),
+  '8': (852.0, 1336.0),
+  '9': (852.0, 1477.0),
+  '*': (941.0, 1209.0),
+  '0': (941.0, 1336.0),
+  '#': (941.0, 1477.0)
+}
+
+def generateDTMF(sequence, tone_ms, gap_ms, volume):
+  sequence = str(sequence).upper()
+  digits = ''
+  for ch in sequence:
+    if ch in DTMF:
+      digits += ch
+    elif ch not in ' \t\r\n,-':
+      Utils.ShowMessage('Unsupported character in sequence: ' + ch)
+      return
+
+  if len(digits) == 0:
+    Utils.ShowMessage('Enter at least one keypad character: 0-9, * or #.')
+    return
+
+  sr = float(EditorSample.SampleRate)
+  if sr <= 0:
+    return
+
+  tone_length = max(1, round(sr * tone_ms / 1000.0))
+  gap_length = max(0, round(sr * gap_ms / 1000.0))
+  required = len(digits) * tone_length + (len(digits) - 1) * gap_length
+
+  if EditorSample.Length <= 0:
+    EditorSample.Length = required
+    x1 = 0
+    x2 = required - 1
+  else:
+    x1 = Editor.SelectionStartS
+    x2 = Editor.SelectionEndS
+    if x2 - x1 + 1 < required:
+      Utils.ShowMessage('The selection is too short for this sequence. Select a longer area.')
+      return
+
+  EditorSample.SilenceFromTo(x1, x2)
+  volume = max(0.0, min(1.0, volume))
+  attack = max(1, round(sr * 0.005))
+  cursor = 0
+
+  for key_index in range(len(digits)):
+    key = digits[key_index]
+    low, high = DTMF[key]
+    low_step = 2.0 * math.pi * low / sr
+    high_step = 2.0 * math.pi * high / sr
+
+    for i in range(tone_length):
+      if cursor % 10000 == 0:
+        Utils.ProgressMsg('Generating DTMF sequence', cursor, required)
+
+      envelope = min(1.0, float(i) / attack,
+                     float(tone_length - 1 - i) / attack)
+      value = 0.5 * (math.sin(low_step * i) + math.sin(high_step * i))
+      value = value * max(0.0, envelope) * volume
+
+      for c in range(EditorSample.NumChans):
+        EditorSample.SetSampleAt(x1 + cursor, c, value)
+      cursor += 1
+
+    cursor += gap_length
+
+def createDialog():
+  form = ScriptDialog('DTMF Tone Generator', 'Generate telephone keypad tones for a sequence of digits.')
+  form.AddInputText('Sequence', '0123456789*#')
+  form.AddInputKnob('Tone length (ms)', 120, 50, 500)
+  form.AddInputKnob('Gap (ms)', 60, 0, 500)
+  form.AddInputKnob('Volume', 0.7, 0, 1)
+  return form
+
+def apply(form):
+  generateDTMF(form.GetInputValue('Sequence'),
+               form.GetInputValue('Tone length (ms)'),
+               form.GetInputValue('Gap (ms)'),
+               form.GetInputValue('Volume'))

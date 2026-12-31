@@ -1,0 +1,64 @@
+from enveditor import *
+import math
+
+def generateClickTrack(bpm, beats_per_bar, bars, volume):
+  sr = float(EditorSample.SampleRate)
+  if sr <= 0:
+    return
+
+  bpm = max(1.0, bpm)
+  beats_per_bar = max(1, beats_per_bar)
+  beat_length = sr * 60.0 / bpm
+
+  if EditorSample.Length <= 0:
+    count = max(1, round(beat_length * beats_per_bar * bars))
+    EditorSample.Length = count
+    x1 = 0
+    x2 = count - 1
+  else:
+    x1 = Editor.SelectionStartS
+    x2 = Editor.SelectionEndS
+    count = x2 - x1 + 1
+
+  if count <= 0:
+    return
+
+  volume = max(0.0, min(1.0, volume))
+  EditorSample.SilenceFromTo(x1, x2)
+  click_length = max(1, round(sr * 0.035))
+  beat_index = 0
+
+  while True:
+    beat_start = round(beat_index * beat_length)
+    if beat_start >= count:
+      break
+
+    accent = (beat_index % beats_per_bar) == 0
+    frequency = 1800.0 if accent else 1200.0
+    amplitude = 1.0 if accent else 0.68
+    length = min(click_length, count - beat_start)
+
+    for j in range(length):
+      t = float(j) / sr
+      envelope = math.exp(-t * 85.0)
+      value = amplitude * envelope * math.sin(2.0 * math.pi * frequency * t)
+      for c in range(EditorSample.NumChans):
+        EditorSample.SetSampleAt(x1 + beat_start + j, c, value * volume)
+
+    beat_index += 1
+    if beat_index % 16 == 0:
+      Utils.ProgressMsg('Generating click track', beat_start, count)
+
+def createDialog():
+  form = ScriptDialog('Tempo Click Track', 'Create an accented metronome track. On an empty sample, Bars sets the duration.')
+  form.AddInputKnob('Tempo (BPM)', 120, 40, 300)
+  form.AddInputKnobInt('Beats per bar', 4, 1, 12)
+  form.AddInputKnobInt('Bars (empty sample)', 4, 1, 64)
+  form.AddInputKnob('Volume', 0.8, 0, 1)
+  return form
+
+def apply(form):
+  generateClickTrack(form.GetInputValue('Tempo (BPM)'),
+                     round(form.GetInputValue('Beats per bar')),
+                     round(form.GetInputValue('Bars (empty sample)')),
+                     form.GetInputValue('Volume'))

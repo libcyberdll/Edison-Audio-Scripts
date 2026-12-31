@@ -1,0 +1,47 @@
+from enveditor import *
+
+def curve_value(value, curve):
+  value = max(0.0, min(1.0, value))
+  if curve == 1:
+    return value * value * (3.0 - 2.0 * value)
+  if curve == 2:
+    return value * value
+  return value
+
+def fade(direction, curve):
+  x1 = Editor.SelectionStartS
+  x2 = Editor.SelectionEndS
+  count = x2 - x1 + 1
+  if count <= 1:
+    return
+
+  for n in range(x1, x2 + 1):
+    i = n - x1
+    t = float(i) / float(count - 1)
+
+    if direction == 1:
+      gain = 1.0 - curve_value(1.0 - t, curve)
+    elif direction == 2:
+      if t < 0.5:
+        gain = curve_value(t * 2.0, curve)
+      else:
+        gain = curve_value((1.0 - t) * 2.0, curve)
+    else:
+      gain = curve_value(t, curve)
+
+    if i % 10000 == 0:
+      Utils.ProgressMsg('Applying fade', i, count)
+
+    for c in range(EditorSample.NumChans):
+      value = EditorSample.GetSampleAt(n, c)
+      EditorSample.SetSampleAt(n, c, value * gain)
+
+def createDialog():
+  form = ScriptDialog('Fade Designer', 'Shape the selected audio with linear, smooth, or exponential fades.')
+  form.AddInputCombo('Direction', 'Fade in,Fade out,Fade in and out', 0)
+  form.AddInputCombo('Curve', 'Linear,Smooth,Exponential', 1)
+  return form
+
+def apply(form):
+  fade(round(form.GetInputValue('Direction')),
+       round(form.GetInputValue('Curve')))

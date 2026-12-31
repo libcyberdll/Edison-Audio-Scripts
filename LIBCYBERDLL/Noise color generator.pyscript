@@ -1,0 +1,62 @@
+from enveditor import *
+import random
+
+def generateNoise(color, volume):
+  if EditorSample.Length <= 0:
+    EditorSample.Length = round(EditorSample.MSToSamples(1000))
+    x1 = 0
+    x2 = EditorSample.Length - 1
+  else:
+    x1 = Editor.SelectionStartS
+    x2 = Editor.SelectionEndS
+
+  count = x2 - x1 + 1
+  if count <= 0:
+    return
+
+  volume = max(0.0, min(1.0, volume))
+  channels = EditorSample.NumChans
+
+  for c in range(channels):
+    b0 = 0.0
+    b1 = 0.0
+    b2 = 0.0
+    b3 = 0.0
+    b4 = 0.0
+    b5 = 0.0
+    b6 = 0.0
+    brown = 0.0
+
+    for i in range(count):
+      if c == 0 and i % 10000 == 0:
+        Utils.ProgressMsg('Generating noise', i, count)
+
+      white = random.uniform(-1.0, 1.0)
+      if color == 1:
+        b0 = 0.99886 * b0 + white * 0.0555179
+        b1 = 0.99332 * b1 + white * 0.0750759
+        b2 = 0.96900 * b2 + white * 0.1538520
+        b3 = 0.86650 * b3 + white * 0.3104856
+        b4 = 0.55000 * b4 + white * 0.5329522
+        b5 = -0.7616 * b5 - white * 0.0168980
+        pink = (b0 + b1 + b2 + b3 + b4 + b5 + b6 +
+                white * 0.5362) * 0.11
+        b6 = white * 0.115926
+        value = pink
+      elif color == 2:
+        brown = 0.9995 * brown + white * 0.015
+        value = brown
+      else:
+        value = white
+
+      EditorSample.SetSampleAt(x1 + i, c, value * volume)
+
+def createDialog():
+  form = ScriptDialog('Noise Color Generator', 'Generate white, pink, or brown noise in the selected area.')
+  form.AddInputCombo('Noise color', 'White,Pink,Brown', 0)
+  form.AddInputKnob('Volume', 0.5, 0, 1)
+  return form
+
+def apply(form):
+  generateNoise(round(form.GetInputValue('Noise color')),
+                form.GetInputValue('Volume'))

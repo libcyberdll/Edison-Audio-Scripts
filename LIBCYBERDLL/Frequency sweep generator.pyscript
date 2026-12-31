@@ -1,0 +1,56 @@
+from enveditor import *
+import math
+
+def sweep(start_frequency, end_frequency, curve, volume):
+  if EditorSample.Length <= 0:
+    EditorSample.Length = round(EditorSample.MSToSamples(1000))
+    x1 = 0
+    x2 = EditorSample.Length - 1
+  else:
+    x1 = Editor.SelectionStartS
+    x2 = Editor.SelectionEndS
+
+  count = x2 - x1 + 1
+  sr = float(EditorSample.SampleRate)
+  if count <= 0 or sr <= 0:
+    return
+
+  nyquist = sr * 0.5
+  start_frequency = max(1.0, min(nyquist * 0.98, start_frequency))
+  end_frequency = max(1.0, min(nyquist * 0.98, end_frequency))
+  volume = max(0.0, min(1.0, volume))
+
+  phase = 0.0
+  fade_samples = max(1, round(sr * 0.003))
+
+  for i in range(count):
+    if i % 10000 == 0:
+      Utils.ProgressMsg('Generating frequency sweep', i, count)
+
+    t = float(i) / float(max(1, count - 1))
+    if curve == 1:
+      frequency = start_frequency * math.pow(end_frequency / start_frequency, t)
+    else:
+      frequency = start_frequency + (end_frequency - start_frequency) * t
+
+    phase += 2.0 * math.pi * frequency / sr
+    envelope = min(1.0, float(i) / fade_samples,
+                   float(count - 1 - i) / fade_samples)
+    value = math.sin(phase) * volume * max(0.0, envelope)
+
+    for c in range(EditorSample.NumChans):
+      EditorSample.SetSampleAt(x1 + i, c, value)
+
+def createDialog():
+  form = ScriptDialog('Frequency Sweep Generator', 'Creates a continuous sine sweep across the selected duration.')
+  form.AddInputKnob('Start frequency (Hz)', 80, 1, 20000)
+  form.AddInputKnob('End frequency (Hz)', 12000, 1, 20000)
+  form.AddInputCombo('Sweep curve', 'Linear,Logarithmic', 1)
+  form.AddInputKnob('Volume', 0.8, 0, 1)
+  return form
+
+def apply(form):
+  sweep(form.GetInputValue('Start frequency (Hz)'),
+        form.GetInputValue('End frequency (Hz)'),
+        round(form.GetInputValue('Sweep curve')),
+        form.GetInputValue('Volume'))

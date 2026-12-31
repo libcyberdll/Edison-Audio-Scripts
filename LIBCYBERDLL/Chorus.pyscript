@@ -1,0 +1,71 @@
+from enveditor import *
+import math
+
+def interpolate(data, position):
+  if position <= 0.0:
+    return data[0]
+  index = int(position)
+  if index >= len(data) - 1:
+    return data[len(data) - 1]
+  fraction = position - index
+  return data[index] * (1.0 - fraction) + data[index + 1] * fraction
+
+def chorus(delay_ms, depth_ms, rate, mix, spread_degrees):
+  x1 = Editor.SelectionStartS
+  x2 = Editor.SelectionEndS
+  count = x2 - x1 + 1
+  chans = EditorSample.NumChans
+  sr = float(EditorSample.SampleRate)
+  if count <= 1 or chans <= 0 or sr <= 0:
+    return
+
+  source = []
+  for c in range(chans):
+    channel = []
+    for n in range(x1, x2 + 1):
+      channel.append(EditorSample.GetSampleAt(n, c))
+    source.append(channel)
+
+  base_delay = max(1.0, delay_ms * sr / 1000.0)
+  depth = max(0.0, depth_ms * sr / 1000.0)
+  mix = max(0.0, min(1.0, mix / 100.0))
+  lfo_step = 2.0 * math.pi * max(0.05, rate) / sr
+  spread = math.radians(spread_degrees)
+
+  for i in range(count):
+    if i % 10000 == 0:
+      Utils.ProgressMsg('Creating chorus', i, count)
+
+    lfo = lfo_step * i
+    for c in range(chans):
+      if chans == 1:
+        phase = lfo
+        phase2 = lfo + math.pi
+        d1 = base_delay + depth * (0.5 + 0.5 * math.sin(phase))
+        d2 = base_delay + depth * (0.5 + 0.5 * math.sin(phase2))
+        wet = 0.5 * (interpolate(source[0], i - d1) +
+                     interpolate(source[0], i - d2))
+      else:
+        phase = lfo + (spread if c == 1 else 0.0)
+        delay = base_delay + depth * (0.5 + 0.5 * math.sin(phase))
+        wet = interpolate(source[c], i - delay)
+
+      dry = source[c][i]
+      output = dry * (1.0 - mix) + wet * mix
+      EditorSample.SetSampleAt(x1 + i, c, output)
+
+def createDialog():
+  form = ScriptDialog('Chorus', 'A modulated short-delay chorus. The original signal is preserved in the dry mix.')
+  form.AddInputKnob('Base delay (ms)', 14, 5, 30)
+  form.AddInputKnob('Modulation depth (ms)', 4, 0, 10)
+  form.AddInputKnob('Rate (Hz)', 0.8, 0.05, 5)
+  form.AddInputKnob('Wet mix (%)', 35, 0, 100)
+  form.AddInputKnob('Stereo spread (degrees)', 90, 0, 180)
+  return form
+
+def apply(form):
+  chorus(form.GetInputValue('Base delay (ms)'),
+         form.GetInputValue('Modulation depth (ms)'),
+         form.GetInputValue('Rate (Hz)'),
+         form.GetInputValue('Wet mix (%)'),
+         form.GetInputValue('Stereo spread (degrees)'))

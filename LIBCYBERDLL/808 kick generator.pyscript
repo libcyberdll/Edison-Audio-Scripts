@@ -1,0 +1,56 @@
+from enveditor import *
+import math
+
+def generateKick(start_pitch, end_pitch, pitch_drop, decay, click, volume):
+  if EditorSample.Length <= 0:
+    EditorSample.Length = round(EditorSample.MSToSamples(1000))
+    x1 = 0
+    x2 = EditorSample.Length - 1
+  else:
+    x1 = Editor.SelectionStartS
+    x2 = Editor.SelectionEndS
+
+  count = x2 - x1 + 1
+  sr = float(EditorSample.SampleRate)
+  if count <= 0 or sr <= 0:
+    return
+
+  start_pitch = max(20.0, min(sr * 0.45, start_pitch))
+  end_pitch = max(20.0, min(sr * 0.45, end_pitch))
+  pitch_time = max(0.005, pitch_drop / 1000.0)
+  decay_time = max(0.02, decay / 1000.0)
+  click = max(0.0, min(1.0, click))
+  volume = max(0.0, min(1.0, volume))
+  phase = 0.0
+
+  for i in range(count):
+    if i % 10000 == 0:
+      Utils.ProgressMsg('Synthesizing kick', i, count)
+
+    t = float(i) / sr
+    frequency = end_pitch + (start_pitch - end_pitch) * math.exp(-t / pitch_time)
+    phase += 2.0 * math.pi * frequency / sr
+    body = math.sin(phase) * math.exp(-t / decay_time)
+    transient = click * math.exp(-t * 250.0) * math.sin(2.0 * math.pi * 3200.0 * t)
+    value = (body + transient * 0.3) * volume
+
+    for c in range(EditorSample.NumChans):
+      EditorSample.SetSampleAt(x1 + i, c, value)
+
+def createDialog():
+  form = ScriptDialog('808 Kick Generator', 'A synthesized bass drum with an adjustable pitch drop and transient.')
+  form.AddInputKnob('Start pitch (Hz)', 155, 40, 300)
+  form.AddInputKnob('End pitch (Hz)', 48, 20, 100)
+  form.AddInputKnob('Pitch drop (ms)', 45, 5, 200)
+  form.AddInputKnob('Decay (ms)', 500, 50, 2000)
+  form.AddInputKnob('Click amount', 0.2, 0, 1)
+  form.AddInputKnob('Volume', 0.85, 0, 1)
+  return form
+
+def apply(form):
+  generateKick(form.GetInputValue('Start pitch (Hz)'),
+               form.GetInputValue('End pitch (Hz)'),
+               form.GetInputValue('Pitch drop (ms)'),
+               form.GetInputValue('Decay (ms)'),
+               form.GetInputValue('Click amount'),
+               form.GetInputValue('Volume'))

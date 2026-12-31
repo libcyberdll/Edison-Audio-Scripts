@@ -1,0 +1,46 @@
+from enveditor import *
+import math
+
+def tremolo(rate, depth, shape, phase_degrees):
+  x1 = Editor.SelectionStartS
+  x2 = Editor.SelectionEndS
+  if x2 < x1 or EditorSample.SampleRate <= 0:
+    return
+
+  sr = float(EditorSample.SampleRate)
+  depth = max(0.0, min(1.0, depth))
+  step = 2.0 * math.pi * max(0.01, rate) / sr
+  phase = math.radians(phase_degrees)
+  two_pi = 2.0 * math.pi
+
+  for n in range(x1, x2 + 1):
+    if (n - x1) % 10000 == 0:
+      Utils.ProgressMsg('Applying tremolo', n - x1, x2 - x1 + 1)
+
+    p = (phase + step * (n - x1)) % two_pi
+    if shape == 1:
+      lfo = 1.0 if p < math.pi else 0.0
+    elif shape == 2:
+      q = p / two_pi
+      lfo = 2.0 * q if q < 0.5 else 2.0 * (1.0 - q)
+    else:
+      lfo = 0.5 - 0.5 * math.cos(p)
+
+    gain = (1.0 - depth) + depth * lfo
+    for c in range(EditorSample.NumChans):
+      value = EditorSample.GetSampleAt(n, c)
+      EditorSample.SetSampleAt(n, c, value * gain)
+
+def createDialog():
+  form = ScriptDialog('Tremolo', 'Rhythmic amplitude modulation with selectable LFO shapes.')
+  form.AddInputKnob('Rate (Hz)', 5.0, 0.1, 20.0)
+  form.AddInputKnob('Depth', 0.75, 0.0, 1.0)
+  form.AddInputCombo('LFO shape', 'Sine,Square,Triangle', 0)
+  form.AddInputKnob('Phase (degrees)', 0, 0, 360)
+  return form
+
+def apply(form):
+  tremolo(form.GetInputValue('Rate (Hz)'),
+          form.GetInputValue('Depth'),
+          round(form.GetInputValue('LFO shape')),
+          form.GetInputValue('Phase (degrees)'))

@@ -1,0 +1,29 @@
+from enveditor import *
+
+def removeDC():
+  x1 = Editor.SelectionStartS
+  x2 = Editor.SelectionEndS
+  count = x2 - x1 + 1
+  if count <= 0:
+    return
+
+  offsets = []
+  for c in range(EditorSample.NumChans):
+    total = 0.0
+    for n in range(x1, x2 + 1):
+      total += EditorSample.GetSampleAt(n, c)
+    offsets.append(total / float(count))
+
+  for n in range(x1, x2 + 1):
+    if (n - x1) % 10000 == 0:
+      Utils.ProgressMsg('Removing DC offset', n - x1, count)
+    for c in range(EditorSample.NumChans):
+      value = EditorSample.GetSampleAt(n, c)
+      EditorSample.SetSampleAt(n, c, value - offsets[c])
+
+def createDialog():
+  form = ScriptDialog('DC Offset Remover', 'Subtracts the mean value of each selected channel.')
+  return form
+
+def apply(form):
+  removeDC()
