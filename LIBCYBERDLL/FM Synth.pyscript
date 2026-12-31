@@ -118,15 +118,15 @@ def createDialog():
   return form
 
 def apply(form):
-  generateFM(form.GetInputValue('Carrier frequency (Hz)'),
-             form.GetInputValue('Modulator ratio'),
-             form.GetInputValue('Modulation index'),
-             round(form.GetInputValue('Modulator waveform')),
-             form.GetInputValue('Feedback'),
-             form.GetInputValue('Attack (ms)'),
-             form.GetInputValue('Decay (ms)'),
-             form.GetInputValue('Sustain'),
-             form.GetInputValue('Release (ms)'),
-             form.GetInputValue('Stereo detune (cents)'),
-             form.GetInputValue('Volume'),
-             form.GetInputValue('Duration (ms, empty sample)'))
+  generateFM(form.GetInputValue('Oscillators: Carrier frequency (Hz)'),
+             form.GetInputValue('Oscillators: Modulator ratio'),
+             form.GetInputValue('Oscillators: Modulation index'),
+             round(form.GetInputValue('Oscillators: Modulator waveform')),
+             form.GetInputValue('Oscillators: Feedback'),
+             form.GetInputValue('Envelope: Attack (ms)'),
+             form.GetInputValue('Envelope: Decay (ms)'),
+             form.GetInputValue('Envelope: Sustain'),
+             form.GetInputValue('Envelope: Release (ms)'),
+             form.GetInputValue('Output: Stereo detune (cents)'),
+             form.GetInputValue('Output: Volume'),
+             form.GetInputValue('Output: Duration (ms, empty sample)'))
