@@ -1,0 +1,132 @@
+from enveditor import *
+import math
+
+def modulator_wave(phase, waveform):
+  two_pi = 2.0 * math.pi
+  p = phase % two_pi
+
+  if waveform == 1:
+    return (2.0 / math.pi) * math.asin(math.sin(p))
+  elif waveform == 2:
+    if math.sin(p) >= 0.0:
+      return 1.0
+    return -1.0
+  elif waveform == 3:
+    return (p / math.pi) - 1.0
+  return math.sin(p)
+
+def adsr_value(position, count, attack, decay, sustain, release):
+  if position < attack and attack > 0:
+    return float(position) / float(attack)
+
+  if position < attack + decay and decay > 0:
+    t = float(position - attack) / float(decay)
+    return 1.0 + (sustain - 1.0) * t
+
+  release_start = count - release
+  if release > 0 and position >= release_start:
+    t = float(position - release_start) / float(release)
+    return sustain * max(0.0, 1.0 - t)
+
+  return sustain
+
+def generateFM(carrier, ratio, index, waveform, feedback,
+               attack_ms, decay_ms, sustain, release_ms,
+               detune, volume, duration_ms):
+  if EditorSample.SampleRate <= 0:
+    return
+
+  if EditorSample.Length <= 0:
+    EditorSample.Length = max(1, round(EditorSample.MSToSamples(duration_ms)))
+    x1 = 0
+    x2 = EditorSample.Length - 1
+  else:
+    x1 = Editor.SelectionStartS
+    x2 = Editor.SelectionEndS
+
+  count = x2 - x1 + 1
+  if count <= 0:
+    return
+
+  sr = float(EditorSample.SampleRate)
+  carrier = max(1.0, min(sr * 0.45, carrier))
+  ratio = max(0.05, min(16.0, ratio))
+  index = max(0.0, min(20.0, index))
+  feedback = max(0.0, min(1.0, feedback))
+  sustain = max(0.0, min(1.0, sustain))
+  volume = max(0.0, min(1.0, volume))
+  detune = max(0.0, min(50.0, detune))
+
+  attack = max(0, round(attack_ms * sr / 1000.0))
+  decay = max(0, round(decay_ms * sr / 1000.0))
+  release = max(0, round(release_ms * sr / 1000.0))
+
+  envelope_total = attack + decay + release
+  if envelope_total > count and envelope_total > 0:
+    scale = float(count) / float(envelope_total)
+    attack = int(round(attack * scale))
+    decay = int(round(decay * scale))
+    release = max(0, count - attack - decay)
+
+  two_pi = 2.0 * math.pi
+  for c in range(EditorSample.NumChans):
+    cents = detune if c == 1 else 0.0
+    channel_carrier = carrier * math.pow(2.0, cents / 1200.0)
+    channel_carrier = min(sr * 0.45, channel_carrier)
+    mod_frequency = channel_carrier * ratio
+    carrier_step = two_pi * channel_carrier / sr
+    mod_step = two_pi * mod_frequency / sr
+    carrier_phase = 0.0
+    mod_phase = 0.0
+    previous_mod = 0.0
+
+    for i in range(count):
+      if c == 0 and i % 10000 == 0:
+        Utils.ProgressMsg('Generating FM sound', i, count)
+
+      mod_value = modulator_wave(mod_phase + previous_mod * feedback, waveform)
+      phase_offset = index * mod_value
+      envelope = adsr_value(i, count, attack, decay, sustain, release)
+      value = math.sin(carrier_phase + phase_offset) * envelope * volume
+
+      EditorSample.SetSampleAt(x1 + i, c, value)
+
+      previous_mod = mod_value
+      carrier_phase = (carrier_phase + carrier_step) % two_pi
+      mod_phase = (mod_phase + mod_step) % two_pi
+
+def createDialog():
+  form = ScriptDialog('FM Synth', 'Two-operator frequency modulation with selectable modulator shape and an ADSR envelope.')
+  form.AddGroup('Oscillators')
+  form.AddInputKnob('Carrier frequency (Hz)', 220, 20, 8000)
+  form.AddInputKnob('Modulator ratio', 2.0, 0.25, 12.0)
+  form.AddInputKnob('Modulation index', 3.0, 0, 15)
+  form.AddInputCombo('Modulator waveform', 'Sine,Triangle,Square,Saw', 0)
+  form.AddInputKnob('Feedback', 0.0, 0, 1)
+  form.EndGroup()
+  form.AddGroup('Envelope')
+  form.AddInputKnob('Attack (ms)', 5, 0, 2000)
+  form.AddInputKnob('Decay (ms)', 180, 0, 4000)
+  form.AddInputKnob('Sustain', 0.55, 0, 1)
+  form.AddInputKnob('Release (ms)', 250, 0, 4000)
+  form.EndGroup()
+  form.AddGroup('Output')
+  form.AddInputKnob('Stereo detune (cents)', 4, 0, 50)
+  form.AddInputKnob('Volume', 0.8, 0, 1)
+  form.AddInputKnob('Duration (ms, empty sample)', 3000, 100, 30000)
+  form.EndGroup()
+  return form
+
+def apply(form):
+  generateFM(form.GetInputValue('Carrier frequency (Hz)'),
+             form.GetInputValue('Modulator ratio'),
+             form.GetInputValue('Modulation index'),
+             round(form.GetInputValue('Modulator waveform')),
+             form.GetInputValue('Feedback'),
+             form.GetInputValue('Attack (ms)'),
+             form.GetInputValue('Decay (ms)'),
+             form.GetInputValue('Sustain'),
+             form.GetInputValue('Release (ms)'),
+             form.GetInputValue('Stereo detune (cents)'),
+             form.GetInputValue('Volume'),
+             form.GetInputValue('Duration (ms, empty sample)'))

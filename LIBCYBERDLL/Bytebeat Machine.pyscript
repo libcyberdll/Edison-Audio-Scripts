@@ -1,0 +1,70 @@
+from enveditor import *
+
+def bytebeat_value(t, formula):
+  if formula == 1:
+    return ((t * 5) & (t >> 7)) | ((t * 3) & (t >> 10))
+  elif formula == 2:
+    return t * (t >> 11 & t >> 8 & 123 & t >> 3)
+  elif formula == 3:
+    return ((t * 9) & (t >> 4)) | ((t * 5) & (t >> 7)) | ((t * 3) & (t >> 10))
+  elif formula == 4:
+    return ((t >> 6) | t | (t >> (t >> 16))) * 10 + ((t >> 11) & 7)
+  elif formula == 5:
+    return (t * ((t >> 9) | (t >> 13))) ^ (t >> 6)
+  elif formula == 6:
+    return ((t * 11) & (t >> 5)) | ((t * 7) & (t >> 9)) | ((t * 3) & (t >> 13))
+  else:
+    return (t * ((t >> 5) | (t >> 8)))
+
+def generateBytebeat(formula, clock_rate, bits, volume, duration_ms):
+  if EditorSample.SampleRate <= 0:
+    return
+
+  if EditorSample.Length <= 0:
+    EditorSample.Length = max(1, round(EditorSample.MSToSamples(duration_ms)))
+    x1 = 0
+    x2 = EditorSample.Length - 1
+  else:
+    x1 = Editor.SelectionStartS
+    x2 = Editor.SelectionEndS
+
+  count = x2 - x1 + 1
+  if count <= 0:
+    return
+
+  sample_rate = float(EditorSample.SampleRate)
+  clock_rate = max(1.0, min(sample_rate, clock_rate))
+  bits = max(1, min(8, int(bits)))
+  shift = 8 - bits
+  volume = max(0.0, min(1.0, volume))
+  clock_ratio = clock_rate / sample_rate
+
+  for i in range(count):
+    if i % 10000 == 0:
+      Utils.ProgressMsg('Running bytebeat machine', i, count)
+
+    t = int(i * clock_ratio)
+    raw = bytebeat_value(t, formula) & 255
+
+    if shift > 0:
+      raw = (raw >> shift) << shift
+
+    value = ((raw / 127.5) - 1.0) * volume
+    for c in range(EditorSample.NumChans):
+      EditorSample.SetSampleAt(x1 + i, c, value)
+
+def createDialog():
+  form = ScriptDialog('Bytebeat Machine', 'A tiny algorithmic sound machine. Each formula turns an integer counter into an 8-bit waveform.')
+  form.AddInputCombo('Formula', 'Classic Modulation,Arcade Interference,Metallic Pulse,Rave Logic,Fractal Shift,Digital Bass,Bitwise Noise', 0)
+  form.AddInputKnob('Byte clock (Hz)', 8000, 100, 22050)
+  form.AddInputKnobInt('Output bits', 8, 1, 8)
+  form.AddInputKnob('Volume', 0.7, 0, 1)
+  form.AddInputKnob('Duration (ms, empty sample)', 5000, 100, 30000)
+  return form
+
+def apply(form):
+  generateBytebeat(round(form.GetInputValue('Formula')),
+                   form.GetInputValue('Byte clock (Hz)'),
+                   round(form.GetInputValue('Output bits')),
+                   form.GetInputValue('Volume'),
+                   form.GetInputValue('Duration (ms, empty sample)'))
