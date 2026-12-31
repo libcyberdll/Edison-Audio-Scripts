@@ -1,0 +1,38 @@
+from enveditor import *
+
+def genSaw(freq,phase,vol) :
+  if EditorSample.Length<=0 :
+    EditorSample.Length = round(EditorSample.MSToSamples(1000))
+  x1 = Editor.SelectionStartS
+  x2 = Editor.SelectionEndS
+  EditorSample.SilenceFromTo(x1,x2)
+
+  tempSample = Sample()
+  tempSample.Length = x2-x1+1
+  tempSample.NumChans = 1
+  tempSample.SampleRate = EditorSample.SampleRate
+
+  if freq<10 : 
+    freq = 10
+  nyquist = EditorSample.SampleRate*0.5
+  vol = vol*0.5
+
+  f = freq
+  m = 1
+  n = round(nyquist/freq)
+  while f<nyquist :
+    Utils.ProgressMsg('Processing',m,n)
+    tempSample.SineFromTo(0,x2-x1,f,phase*m,vol/m)
+    EditorSample.PasteFromTo(tempSample,x1,x2,2)
+    f += freq
+    m += 1
+
+def createDialog():
+  form = ScriptDialog('Saw generator','A bandlimited saw generator.')
+  form.AddInputKnob('Base freq (Hz)',500,10,5000)
+  form.AddInput('Phase',0)
+  form.AddInput('Volume',1)
+  return form
+
+def apply(form):
+  genSaw(form.GetInputValue('Base freq (Hz)'),form.GetInputValue('Phase'),form.GetInputValue('Volume'))

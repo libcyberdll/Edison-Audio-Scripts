@@ -1,0 +1,16 @@
+from enveditor import *
+
+def genSilence(len):
+  if EditorSample.Length<=0 :
+    EditorSample.Length = round(len)
+  x1 = Editor.SelectionStartS
+  x2 = Editor.SelectionEndS
+  EditorSample.SilenceFromTo(x1,x2)
+
+def createDialog():
+  form = ScriptDialog('Silence generator','Simple silence generator.')
+  form.AddInputKnob('Length (samples)',44100,1,158760000)
+  return form
+
+def apply(form):
+  genSilence(form.GetInputValue('Length (samples)'))

@@ -1,0 +1,14 @@
+from enveditor import *
+
+def amp(value):
+  x1 = Editor.SelectionStartS
+  x2 = Editor.SelectionEndS
+  EditorSample.AmpFromTo(x1,x2,value)
+   
+def createDialog():
+  form=ScriptDialog('Amp', 'Simple amplification.')
+  form.AddInputKnob('Volume', 1, 0, 2)
+  return form
+
+def apply(form):
+  amp( form.GetInputValue('Volume') )

@@ -1,0 +1,137 @@
+Edison Script Reference
+=======================
+
+1. Scripts
+----------
+- scripts must be in .pyscript files
+- scripts are written in Python
+- additional units/modules can be regular .py files
+
+To support the "preview" feature then the scripts need to define two functions: createDialog and apply.
+
+Example of script using the "preview" feature:
+
+from enveditor import *
+
+def createDialog() :
+  # create a form and return it
+  form = ScriptDialog('','')
+  form.AddInputKnob('Some parameter',36,24,48)
+  return form
+
+def apply(form) :
+  # read parameters from the form
+  x=round(form.GetInputValue('Some parameter')))
+  # ... do something here
+
+
+2. Global variables
+-------------------
+Editor             an instance of Edison's wave editor
+EditorSample       an instance of the sample loaded in Edison's wave editor
+
+
+
+3. Global functions
+-------------------
+def TUtils :
+  def ProgressMsg(Msg,Pos,Total)      Shows a progress message in Edison/FL
+  def ShowMessage(Msg)                Shows a message in a dialog box
+
+Use global variable "Utils" to access these functions:
+
+Utils.ShowMessage('Test')
+
+
+4. Wave related classes
+-----------------------
+  # PasteFromTo modes
+  0: insert
+  1: replace
+  2: mix
+
+  # NormalizeFormat Mode flags (combine as needed)
+  NF_NumChannels  : normalize the number of channels
+  NF_Format   : normalize the sample format
+  NF_Samplerate   : normalize the samplerate
+  NF_All    : normalize all (combines all flags)
+
+  # ConvertToMono modes
+  0: merge left/right
+  1: left
+  2: right
+
+  # region
+  def Region :
+    def Copy(Source)        Copy the properties of the Source region to this object
+
+    property SampleStart    The start of this region, in samples
+    property SampleEnd      The end of this region, in samples. If this is larger than the length of the sample, it's a marker instead of a region
+    property Name           The name of the region (will be shown in Edison)
+    property Info           Some extra info as a string
+    property Time           Beat position, mainly for loop dumping 
+    property KeyNum         Linked MIDI note number
+
+
+  # sample
+  def Sample : 
+    def GetSampleAt(Position, Channel)                      Retrieve the value of a single sample (Position in samples)
+    def SetSampleAt(Position, Channel, Value)               Set the value of a single sample (Position in samples)
+    def NormalizeFromTo(x1, x2, Vol, OnlyIfAbove = FALSE)   Normalize the wave between sample positions x1 and x2 (inclusive)
+    def AmpFromTo(x1, x2, Vol)                              Amplify the wave between sample positions x1 and x2 (inclusive)
+    def SilenceFromTo(x1, x2)                               Change the sample values between positions x1 and x2 (inclusive) to zero
+    def SineFromTo(x1, x2, Freq, Phase, Vol = 1.0)          Change the samples between positions x1 and x2 (inclusive) to a sine wave
+    def LoadFromClipboard                                   Load a wave from the clipboard into this sample object
+    def PasteFromTo(aSample, x1, x2, Mode)                  Paste a block from another sample. x1 and x2 controls the block size. Leave x2 at xero to use full length of aSample.
+    def MSToSamples(Time)                                   Convert a position value from milliseconds to samples
+    def NormalizeFormat(Source,Mode = nfAll)                Change the format of this sample to be compatible with the format of the source sample. See the mode constants above
+    def GetRegion(Index)                                    Retrieve an object for the region at Index (between 0 and RegionCount-1)
+    def CenterFromTo(x1, x2)                    Center the wave between the sample positions x1 and x2 (inclusive)
+    def ReverseFromTo(x1, x2)                   Reverse the wave between sample positions x1 and x2 (inclusive)
+    def ReversePolarityFromTo(x1, x2)           Reverse polarity of the wave between sample positions x1 and x2 (inclusive)
+    def SwapChannelsFromTo(x1, x2)              Swap the values of the channels of this wave between sample positions x1 and x2 (inclusive), for a stereo wave
+    def InsertSilence(x1, x2)                   Insert a block of zero-valued samples (silence) between sample positions x1 and x2 (inclusive). This doesn't change the existing samples, it only inserts new samples at at position x1
+    def NoiseFromTo(x1, x2, Mode = 1, Vol = 1)  Change the samples between positions x1 and x2 (inclusive) to random values. Mode is 0 (uniform noise) or 1 (gaussian noise)
+    def DeleteFromTo(x1, x2, Copy = FALSE)      Delete samples from x1 to x2 (inclusive)
+    def TrimFromTo(x1, x2)                      Trim samples from 0 to x1 (inclusive) and from x2 to the end of the sample
+    def SamplesToMS(Time)                       Convert a position value from samples to milliseconds
+    def LoadFromFile(Filename)                  Load a filename. This needs to be a complete filename with path. Use ScriptPath to complete it if necessary
+    def LoadFromFile_Ask                        Shows an open dialog and loads the file into the sample if the user clicks OK
+    def AddRegion(Name, SampleStart, SampleEnd) Add a new region. Returns the index of the new region (other regions may have been moved to another index)
+    def DeleteRegion(Index)                     Delete an existing region at Index
+    def ConvertToMono(mode)                     Convert sample to mono. See possible values of mode above.
+
+    property Length                       The length of the wave, in samples
+    property NumChans                     The channel count
+    property SampleRate                   The sample rate, in Hertz
+    property RegionCount                  The amount of regions. Can be zero or more
+ 
+
+  # editor
+  def Editor : 
+    property SelectionStartS      Retrieve the start position of the selection in the editor, in samples
+    property SelectionEndS        Retrieve the end position of the selection in the editor, in samples
+
+
+
+
+5. Dialog classes and functions
+-------------------------------
+def ScriptDialog
+  restoreFormValues    # set to True to store form values between runs (default is True)
+  
+  def ScriptDialog(Title, Description)        # Initializes a new script dialog
+  def setText(description)                    # Change the description that is shown
+  def addInput(name,value, hint='')                  # Adds a generic input control
+  def addInputKnob(name, value, min, max, hint='')    # Adds a knob input control with floating point value
+  def addInputKnobInt(name, value, min, max, hint='') # Adds a knob input control with integer value
+  def addInputCombo(name, valueList, value, hint='') # Adds a combobox input control
+  def addInputCheckbox(name, value, hint='')         # Adds a checkbox input control with boolean value
+  def addInputText(name, value, hint='')             # Adds a text input control
+  def addInputSurface(presetName)             # Adds a Control Surface plugin preset that should be located in same path as script. 
+                                              # Specify the name without the .fst extension.
+  def getInputValue(aName)                    # Retrieve the current value of the input with the specified name
+  def setNormalizedValue(name, value)         # Set the control to the value. Value is specified as a floating point value between 0 and 1.
+  def addGroup(name)                          # Add a group panel that the next controls will belong to. Note that the names of the controls in the group will change to "[groupname]: [controlname]" format.
+  def endGroup()                              # End the current group.
+  def execute()                               # Show the dialog. Returns TRUE if the user pressed OK, FALSE if the dialog was cancelled

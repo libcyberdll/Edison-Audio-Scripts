@@ -1,0 +1,228 @@
+from enveditor import *
+import math
+
+# lookahead using peak map
+
+def getAccurateWavePeak_32FM(sourceBuffer,startI,endI) :
+  v = 0
+  for i in range(startI,endI) :
+    if sourceBuffer[i]>v :
+      v = sourceBuffer[i]
+  return v
+
+class Lookahead:
+  def __init__(self):
+    self.FBufferLength = 256
+    self.setBlockShift(4)
+    self.FTime = 0
+
+  def setBufferLength(self,value):
+    if value<1 :
+      value = 1
+    self.FBufferLength = value
+
+    self.ValueBuffer = [0.0] * self.FBufferLength
+    self.BlockBuffer = [0.0] * ((self.FBufferLength+self.FBlockAnd) >> self.FBlockShift)
+
+    self.reset()
+
+  def setBlockShift(self,value):
+    self.FBlockShift=value
+    self.FBlockLength=1 << self.FBlockShift
+    self.FBlockAnd=self.FBlockLength-1
+    self.FBlockNotAnd=0xFFFFFFFF ^ self.FBlockAnd
+
+    self.setBufferLength(self.FBufferLength)
+
+  def reset(self) :
+    for n in range(self.FBufferLength) :
+      self.ValueBuffer[n] = 0.0
+      
+    for n in range( len(self.BlockBuffer) ) :
+      self.BlockBuffer[n] = 0.0
+
+
+  def input(self,value) :
+    self.FTime += 1
+
+    if self.FTime>=self.FBufferLength :
+      self.FTime = 0
+
+    # add to the circular buffer
+    self.ValueBuffer[self.FTime] = value
+    t = self.FTime >> self.FBlockShift
+    if (self.FTime & self.FBlockAnd) == 0 :
+      self.BlockBuffer[t] = value
+    else :
+      if value>self.BlockBuffer[t] :
+        self.BlockBuffer[t] = value
+
+  def peak(self) :
+    # first get peak of all blocks
+    ret = getAccurateWavePeak_32FM(self.BlockBuffer,0,len(self.BlockBuffer) )
+    
+    # then get peak of remaining values in active block
+    t1 = self.FTime + 1
+    t2 = self.FTime + self.FBlockLength
+    if t2>self.FBufferLength :
+      t2 = self.FBufferLength
+    if t2>t1 :
+      v = getAccurateWavePeak_32FM(self.ValueBuffer,t1,t2-t1)
+      if v>ret :
+        ret = v
+      
+    return ret
+
+    
+# parameter smoothing
+# based on "Lowpass filter for parameter edge filtering" by Olli Niemitalo (http://www.musicdsp.org/showone.php?id=28)
+
+# smoothing types
+ST_Immediate= -1
+ST_1Pole    = 0
+ST_3Pole    = 1
+
+Smoothing_DefSmoothness=0.999
+
+class Smoothing:
+
+  def __init__(self,SetType,SetScale,SetSmoothness) :
+    self.Mem = [0.0] * 3
+    self.InitValue = 0
+
+    self.SType = 0
+    self.Coef = [0.0] * 3
+    self.Gain = [0.0] * 3
+
+    if SetScale<=0  : 
+      SetType = ST_Immediate
+
+    self.SType = SetType
+
+    if SetType == ST_1Pole :
+      # 1 pole
+      self.Coef[0] = math.exp(math.log(0.01) / max(SetScale,1))
+
+    if SetType == ST_3Pole :
+      # 3 pole
+      a = 1-4.8/max(SetScale,10)
+      b = SetSmoothness
+      self.Coef[0]=a
+      self.Coef[1]=a*b
+      self.Coef[2]=a*b*b
+
+      masterGain = 1/(-1/(math.log(a)+2*math.log(b))+2/(math.log(a)+math.log(b))-1.0/math.log(a))
+      self.Gain[0] = masterGain
+      self.Gain[1] = masterGain*(math.log(a*b*b)*(math.log(a)-math.log(a*b))/((math.log(a*b*b)-math.log(a*b))*math.log(a*b))-math.log(a)/math.log(a*b))
+      self.Gain[2] = masterGain*(-(math.log(a)-math.log(a*b))/(math.log(a*b*b)-math.log(a*b)))
+
+
+  def reset(self,value) :
+    self.InitValue = value
+    self.Mem[0] = 0
+    self.Mem[1] = 0
+    self.Mem[2] = 0
+
+  def process(self,value) :
+    if self.SType == ST_1Pole :
+      self.InitValue = value+(self.InitValue-value)*self.Coef[0]
+      return self.InitValue
+
+    if self.SType == ST_3Pole :
+      value = value-self.InitValue
+
+      self.Mem[0] = self.Coef[0]*self.Mem[0]+value
+      self.Mem[1] = self.Coef[1]*self.Mem[1]+value
+      self.Mem[2] = self.Coef[2]*self.Mem[2]+value
+
+      return self.InitValue+self.Gain[0]*self.Mem[0]+self.Gain[1]*self.Mem[1]+self.Gain[2]*self.Mem[2]
+
+
+def limiter(gain,LA,rel,thres,tension,showEnvelope) :
+  x1 = Editor.SelectionStartS
+  x2 = Editor.SelectionEndS
+
+  max = 0.95  # because the smoothing doesn't exactly reach the goal
+
+  LAL = round(EditorSample.MSToSamples(LA))
+
+  lookahead = Lookahead()
+  lookahead.setBufferLength(LAL)
+
+  silTime = round(EditorSample.MSToSamples(200))
+  silCount = silTime
+  
+  fade = Smoothing(ST_1Pole,silTime,tension)
+  fade.reset(1)
+  
+  smooth = Smoothing(ST_3Pole,LAL,tension)
+  smooth.reset(1)
+  
+  rela = Smoothing(ST_1Pole,round(EditorSample.MSToSamples(rel)),0)
+  rela.reset(1)
+
+  lx = x1
+  oldV2 = 0
+
+  for n in range(x1,x2+1) :
+    x = n-x1
+    if x & 10000==0 :
+      Utils.ProgressMsg('Processing',x,x2-x1)
+
+    # lookahead
+    for lx in range(lx, min(n+LAL,x2) ) :
+      v = 0
+      for c in range(EditorSample.NumChans) :
+        v2 = abs(EditorSample.GetSampleAt(lx,c))
+        if v2>v : 
+          v = v2
+      lookahead.input(v)
+      
+    lx=n+LAL
+    v=lookahead.peak() 
+
+    # release  
+    if v>oldV2 :
+      rela.reset(v)
+    v  = rela.process(v)
+    pldV2 = v
+
+    # amp  
+    if v*gain>max :
+      v2 = max/v
+    else :
+      v2 = gain
+
+    # check noise thres              
+    if v<thres :
+       if silCount==0 :
+         fade.reset(v2)
+       silCount += 1
+       v2 = fade.process(1)
+    else :
+       silCount = 0
+
+    # smooth env   
+    g = smooth.process(v2)
+
+    # gain  
+    for c in range(EditorSample.NumChans) :
+      if showEnvelope :
+        EditorSample.SetSampleAt(n,c,g/2-1)
+      else :
+        EditorSample.SetSampleAt(n,c,EditorSample.GetSampleAt(n,c)*g)
+
+
+def createDialog():
+    form = ScriptDialog('Limiter','A limiter with 0dB top. Gain doesn''t apply below silence threshold. Switch envelope on to output the gain envelope.')
+
+    form.AddInputKnob('Input gain',2,0.25,4)
+    form.AddInputKnob('Lookahead',5,1,20)
+    form.AddInputKnob('Release',100,1,200)
+    form.AddInputKnob('Silence thres',0,0,0.25)
+    form.AddInputKnob('Tension',0.99,0.1,0.99)
+    form.AddInputCombo('Envelope','No,Yes',0)
+    return form
+
+def apply(form):
+ limiter(form.GetInputValue('Input gain'),form.GetInputValue('Lookahead'),form.GetInputValue('Release'),form.GetInputValue('Silence thres'),form.GetInputValue('Tension'), form.GetInputValue('Envelope')==1)

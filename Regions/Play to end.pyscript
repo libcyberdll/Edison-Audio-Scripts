@@ -1,0 +1,29 @@
+from enveditor import *
+
+def PlayToEnd(reset,selection):
+  x1 = Editor.SelectionStartS
+  x2 = Editor.SelectionEndS
+
+  if reset :
+    for i in range(EditorSample.RegionCount-1) :
+      r1=EditorSample.GetRegion(i)
+      r2=EditorSample.GetRegion(i+1)
+      if not selection :
+        r1.SampleEnd=r2.SampleStart-1
+      else :
+        if (r1.SampleStart>x1-1) and (r1.SampleStart<x2) :
+          r1.SampleEnd=r2.SampleStart-1
+  else :
+    for i in range(EditorSample.RegionCount) :
+      r1=EditorSample.GetRegion(i)
+      if not selection :
+        r1.SampleEnd=EditorSample.Length-1
+      else :
+        if (r1.SampleStart>x1-1) and (r1.SampleStart<x2) :
+          r1.SampleEnd=EditorSample.Length-1
+
+form=ScriptDialog('Play To End','Converts all markers to regions ending at the end of the sample. If Selection is activated, only selected regions will be processed.')
+form.AddInputCombo('Reset','No,Yes',0)
+form.AddInputCombo('Selection','No,Yes',0)
+if form.Execute() :
+  PlayToEnd(form.GetInputValue('Reset')==1,form.GetInputValue('Selection')==1)

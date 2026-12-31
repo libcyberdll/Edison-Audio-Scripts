@@ -1,0 +1,18 @@
+from enveditor import *
+
+def genSine(freq,phase,vol):
+  if EditorSample.Length<=0 :
+    EditorSample.Length = round(EditorSample.MSToSamples(1000))
+  x1 = Editor.SelectionStartS
+  x2 = Editor.SelectionEndS
+  EditorSample.SineFromTo(x1,x2,freq,phase,vol)
+
+def createDialog():
+  form = ScriptDialog('Sine generator','Simple sine generator.')
+  form.AddInputKnob('Freq (Hz)',500,1,20000)
+  form.AddInput('Phase',0)
+  form.AddInputKnob('Volume',1,0,2)
+  return form
+
+def apply(form):
+  genSine(form.GetInputValue('Freq (Hz)'),form.GetInputValue('Phase'),form.GetInputValue('Volume'))

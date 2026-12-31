@@ -1,0 +1,48 @@
+from enveditor import *
+
+def rm(Mix,Oversample) :
+  # get sample from clipboard
+  CBSample = Sample()
+  CBSample.LoadFromClipboard()
+  if CBSample.Length<=0 :
+    return
+
+  # oversample
+  if Oversample :
+    OldSampleRate=EditorSample.SampleRate
+    EditorSample.SampleRate=EditorSample.SampleRate+CBSample.SampleRate
+
+  # normalize both to the same format
+  EditorSample.NormalizeFormat(CBSample,7)
+
+  x1 = Editor.SelectionStartS
+  x2 = Editor.SelectionEndS
+  if x2-x1>=CBSample.Length : 
+    x2 = x1+CBSample.Length-1
+
+  v1=Mix
+  v2=1-v1
+
+  for n in range(x1,x2+1) :
+    x=n-x1
+    if x & 10000==0 :
+      Utils.ProgressMsg('Processing',x,x2-x1)
+
+    for c in range(EditorSample.NumChans):
+      s1=EditorSample.GetSampleAt(n,c)
+      s2=CBSample.GetSampleAt(x,c)
+      s=(s1*s2)*v1+s1*v2;
+      EditorSample.SetSampleAt(n,c,s)
+
+  del CBSample
+  if Oversample :
+    EditorSample.SampleRate=OldSampleRate
+
+def createDialog():
+    form=ScriptDialog('Ring modulation','Oversampled ring modulation. Clipboard data is used as modulator.');
+    form.AddInput('Mix',1);
+    form.AddInputCombo('Oversample','No,Yes',0);
+    return form
+
+def apply(form):
+  rm(form.GetInputValue('Mix'),round(form.GetInputValue('Oversample'))==1)

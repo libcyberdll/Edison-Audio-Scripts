@@ -1,0 +1,10 @@
+from enveditor import *
+
+for i in range(EditorSample.RegionCount) :
+  r1 = EditorSample.GetRegion(i)
+  if i == EditorSample.RegionCount-1 :
+    r1.SampleEnd = EditorSample.Length-1    
+  else :
+    r2 = EditorSample.GetRegion(i+1)
+    r1.SampleEnd = r2.SampleStart
+
