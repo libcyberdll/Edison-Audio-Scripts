@@ -97,13 +97,13 @@ def generateFM(carrier, ratio, index, waveform, feedback,
 
 def createDialog():
   form = ScriptDialog('FM Synth', 'Two-operator frequency modulation with selectable modulator shape and an ADSR envelope.')
-  form.AddGroup('Oscillators')
+  form.addGroup('Oscillators')
   form.AddInputKnob('Carrier frequency (Hz)', 220, 20, 8000)
   form.AddInputKnob('Modulator ratio', 2.0, 0.25, 12.0)
   form.AddInputKnob('Modulation index', 3.0, 0, 15)
   form.AddInputCombo('Modulator waveform', 'Sine,Triangle,Square,Saw', 0)
   form.AddInputKnob('Feedback', 0.0, 0, 1)
-  form.EndGroup()
+  form.endGroup()
   form.AddGroup('Envelope')
   form.AddInputKnob('Attack (ms)', 5, 0, 2000)
   form.AddInputKnob('Decay (ms)', 180, 0, 4000)
