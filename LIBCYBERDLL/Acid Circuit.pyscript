@@ -47,14 +47,16 @@ def render_acid(step_notes, root_frequency, bpm, gate_percent,
   pulse_width = 0.35
   drive_norm = math.tanh(distortion)
 
-  # Two-pole resonant low-pass filter state.
+  # Synth stage: resonant low-pass state.
   lp_ic1 = 0.0
   lp_ic2 = 0.0
-  # One-pole high-pass filter state.
-  hp_previous_input = 0.0
-  hp_previous_output = 0.0
-  hp_rc = 1.0 / (2.0 * math.pi * highpass_hz)
-  hp_alpha = hp_rc / (hp_rc + 1.0 / sr)
+
+  # Independent post-synth FX stage: static high-pass state.
+  # Its coefficient is calculated once from its own cutoff knob.
+  post_hp_previous_input = 0.0
+  post_hp_previous_output = 0.0
+  post_hp_rc = 1.0 / (2.0 * math.pi * highpass_hz)
+  post_hp_alpha = post_hp_rc / (post_hp_rc + 1.0 / sr)
 
   phase = 0.0
   current_step = -1
@@ -62,7 +64,11 @@ def render_acid(step_notes, root_frequency, bpm, gate_percent,
   step_frequency = root_frequency
   step_gate = 0
   step_decay = decay_samples
-  filter_k = 2.0 - 1.85 * resonance
+  # The former linear mapping barely opened the resonance range.
+  # This curved mapping gives a much sharper peak while keeping
+  # the state-variable filter damped and stable at the top of the knob.
+  resonance_position = resonance / 0.92
+  filter_k = 2.0 * math.pow(0.04, resonance_position)
 
   for i in range(total_samples):
     if i % 12000 == 0:
@@ -102,13 +108,15 @@ def render_acid(step_notes, root_frequency, bpm, gate_percent,
     lp_ic2 = 2.0 * v2 - lp_ic2
     lowpass_value = v2
 
-    # FX chain: high-pass first, then soft-clipping distortion.
-    highpass_value = hp_alpha * (
-      hp_previous_output + lowpass_value - hp_previous_input)
-    hp_previous_input = lowpass_value
-    hp_previous_output = highpass_value
+    # Independent post-synth FX chain:
+    # 1) Static high-pass, using only its own fixed cutoff coefficient.
+    # 2) Soft-clipping distortion.
+    post_hp_value = post_hp_alpha * (
+      post_hp_previous_output + lowpass_value - post_hp_previous_input)
+    post_hp_previous_input = lowpass_value
+    post_hp_previous_output = post_hp_value
 
-    driven = math.tanh(highpass_value * distortion) / drive_norm
+    driven = math.tanh(post_hp_value * distortion) / drive_norm
     output = driven * volume * 0.72
 
     if output > 1.0:
@@ -124,7 +132,7 @@ def render_acid(step_notes, root_frequency, bpm, gate_percent,
 def createDialog():
   form = ScriptDialog(
     'Acid Circuit',
-    'An eight-step acid bass synthesizer. Each step knob sets a pitch offset in semitones from the root frequency. The pulse oscillator has a fixed 35% pulse width. A decaying filter envelope feeds a resonant low-pass, followed by the high-pass and distortion effects.')
+    'An eight-step acid bass synthesizer. Each step knob sets a pitch offset in semitones from the root frequency. The pulse oscillator has a fixed 35% pulse width. The synth has its own decaying, resonant low-pass filter. After the synth, an independent static high-pass filter and distortion form a separate effects chain.')
   form.addGroup('Eight-step sequencer')
   form.AddInputKnobInt('Step 1 (semitones)', 0, -24, 24)
   form.AddInputKnobInt('Step 2 (semitones)', 7, -24, 24)
@@ -148,12 +156,12 @@ def createDialog():
   form.AddInputKnob('Cutoff (Hz)', 850.0, 80.0, 12000.0,
                     'Base cutoff of the resonant low-pass filter. The envelope briefly opens it at each step.')
   form.AddInputKnob('Resonance', 0.72, 0.0, 0.92,
-                    'Emphasizes frequencies around the low-pass cutoff. Higher values create a sharper squelch.')
+                    'Controls the low-pass filter feedback damping. Higher values create a much sharper, more pronounced resonant peak.')
   form.endGroup()
 
-  form.addGroup('FX chain: High-pass -> Distortion')
+  form.addGroup('Post-synth FX: High-pass -> Distortion')
   form.AddInputKnob('High-pass cutoff (Hz)', 35.0, 20.0, 4000.0,
-                    'First effect in the chain. Removes low frequencies before distortion.')
+                    'Independent, static cutoff for the first effect after the synth. It does not move with the synth cutoff envelope, decay, or resonance.')
   form.AddInputKnob('Distortion drive', 3.0, 1.0, 20.0,
                     'Second effect in the chain. Higher drive adds stronger saturation.')
   form.endGroup()
@@ -186,8 +194,8 @@ def apply(form):
     form.GetInputValue('Synth: Decay (ms)'),
     form.GetInputValue('Synth: Cutoff (Hz)'),
     form.GetInputValue('Synth: Resonance'),
-    form.GetInputValue('FX chain: High-pass -> Distortion: High-pass cutoff (Hz)'),
-    form.GetInputValue('FX chain: High-pass -> Distortion: Distortion drive'),
+    form.GetInputValue('Post-synth FX: High-pass -> Distortion: High-pass cutoff (Hz)'),
+    form.GetInputValue('Post-synth FX: High-pass -> Distortion: Distortion drive'),
     form.GetInputValue('Output: Volume'),
     form.GetInputValue('Output: Duration (ms, empty sample)')
   )
