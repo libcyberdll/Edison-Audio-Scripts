@@ -126,22 +126,14 @@ def createDialog():
     'Acid Circuit',
     'An eight-step acid bass synthesizer. Each step knob sets a pitch offset in semitones from the root frequency. The pulse oscillator has a fixed 35% pulse width. A decaying filter envelope feeds a resonant low-pass, followed by the high-pass and distortion effects.')
   form.addGroup('Eight-step sequencer')
-  form.AddInputKnobInt('Step 1 (semitones)', 0, -24, 24,
-                       'Pitch offset from Root frequency. 0 is the root note; 12 is one octave up.')
-  form.AddInputKnobInt('Step 2 (semitones)', 7, -24, 24,
-                       'Pitch offset from Root frequency. Negative values go below the root.')
-  form.AddInputKnobInt('Step 3 (semitones)', 12, -24, 24,
-                       'Pitch offset from Root frequency. Each step lasts an eighth note.')
-  form.AddInputKnobInt('Step 4 (semitones)', 7, -24, 24,
-                       'Pitch offset from Root frequency. The eight-step pattern repeats.')
-  form.AddInputKnobInt('Step 5 (semitones)', 3, -24, 24,
-                       'Pitch offset from Root frequency. Try small intervals for acid lines.')
-  form.AddInputKnobInt('Step 6 (semitones)', 10, -24, 24,
-                       'Pitch offset from Root frequency. 7 is a fifth; 12 is an octave.')
-  form.AddInputKnobInt('Step 7 (semitones)', 7, -24, 24,
-                       'Pitch offset from Root frequency. All eight steps loop continuously.')
-  form.AddInputKnobInt('Step 8 (semitones)', 2, -24, 24,
-                       'Pitch offset from Root frequency. Set repeated values for held-note patterns.')
+  form.AddInputKnobInt('Step 1 (semitones)', 0, -24, 24)
+  form.AddInputKnobInt('Step 2 (semitones)', 7, -24, 24)
+  form.AddInputKnobInt('Step 3 (semitones)', 12, -24, 24)
+  form.AddInputKnobInt('Step 4 (semitones)', 7, -24, 24)
+  form.AddInputKnobInt('Step 5 (semitones)', 3, -24, 24)
+  form.AddInputKnobInt('Step 6 (semitones)', 10, -24, 24)
+  form.AddInputKnobInt('Step 7 (semitones)', 7, -24, 24)
+  form.AddInputKnobInt('Step 8 (semitones)', 2, -24, 24)
   form.endGroup()
 
   form.addGroup('Synth')
