@@ -214,15 +214,15 @@ def generateBytebeat(formula, custom_expression, clock_rate, bits, volume, durat
       Utils.ShowMessage('Custom formula error: ' + str(error))
       return
 
-  if EditorSample.Length <= 0:
-    EditorSample.Length = max(1, round(EditorSample.MSToSamples(duration_ms)))
+  create_new_sample = EditorSample.Length <= 0
+  if create_new_sample:
+    count = max(1, round(EditorSample.MSToSamples(duration_ms)))
     x1 = 0
-    x2 = EditorSample.Length - 1
   else:
     x1 = Editor.SelectionStartS
     x2 = Editor.SelectionEndS
+    count = x2 - x1 + 1
 
-  count = x2 - x1 + 1
   if count <= 0:
     return
 
@@ -232,6 +232,21 @@ def generateBytebeat(formula, custom_expression, clock_rate, bits, volume, durat
   shift = 8 - bits
   volume = max(0.0, min(1.0, volume))
   clock_ratio = clock_rate / sample_rate
+
+  # Validate every custom-expression time value before changing the sample.
+  if formula == 7:
+    try:
+      for i in range(count):
+        if i % 10000 == 0:
+          Utils.ProgressMsg('Checking custom formula', i, count)
+        t = int(i * clock_ratio)
+        evaluate_bytebeat(custom_tree, t)
+    except Exception as error:
+      Utils.ShowMessage('Custom formula error: ' + str(error))
+      return
+
+  if create_new_sample:
+    EditorSample.Length = count
 
   try:
     for i in range(count):
