@@ -20,7 +20,7 @@ def fade(direction, curve):
     t = float(i) / float(count - 1)
 
     if direction == 1:
-      gain = curve_value(1.0 - t, curve)
+      gain = 1.0 - curve_value(1.0 - t, curve)
     elif direction == 2:
       if t < 0.5:
         gain = curve_value(t * 2.0, curve)
