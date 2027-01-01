@@ -1,5 +1,190 @@
 from enveditor import *
 
+class BytebeatFormulaParser:
+  def __init__(self, expression):
+    self.expression = str(expression).strip()
+    self.tokens = []
+    self.position = 0
+    self.tokenize()
+
+  def tokenize(self):
+    text = self.expression
+    i = 0
+    if len(text) == 0:
+      raise ValueError('The custom expression is empty.')
+    if len(text) > 256:
+      raise ValueError('Formula is too long. Keep it under 256 characters.')
+
+    two_character_ops = ('<<', '>>', '//')
+    one_character_ops = '+-*%&|^~()'
+
+    while i < len(text):
+      ch = text[i]
+
+      if ch.isspace():
+        i += 1
+        continue
+
+      if ch.isdigit():
+        start = i
+        if ch == '0' and i + 1 < len(text) and text[i + 1] in 'xX':
+          i += 2
+          hex_start = i
+          while i < len(text) and text[i] in '0123456789abcdefABCDEF':
+            i += 1
+          if i == hex_start:
+            raise ValueError('Invalid hexadecimal number.')
+          value = int(text[start:i], 16)
+        else:
+          while i < len(text) and text[i].isdigit():
+            i += 1
+          value = int(text[start:i], 10)
+        self.tokens.append(('number', value))
+        continue
+
+      if ch == 't':
+        self.tokens.append(('variable', 't'))
+        i += 1
+        continue
+
+      if ch.isalpha() or ch == '_':
+        raise ValueError("Only the variable 't' is supported.")
+
+      if i + 1 < len(text) and text[i:i + 2] in two_character_ops:
+        self.tokens.append(text[i:i + 2])
+        i += 2
+        continue
+
+      if ch == '/' :
+        raise ValueError("Use '//' for integer division.")
+
+      if ch in one_character_ops:
+        self.tokens.append(ch)
+        i += 1
+        continue
+
+      raise ValueError("Unsupported character: " + ch)
+
+    if len(self.tokens) > 128:
+      raise ValueError('Formula contains too many tokens.')
+
+  def peek(self):
+    if self.position >= len(self.tokens):
+      return None
+    return self.tokens[self.position]
+
+  def take(self):
+    token = self.peek()
+    if token is None:
+      raise ValueError('Unexpected end of formula.')
+    self.position += 1
+    return token
+
+  def parse_binary(self, next_parser, operators):
+    node = next_parser()
+    while self.peek() in operators:
+      op = self.take()
+      right = next_parser()
+      node = (op, node, right)
+    return node
+
+  def parse(self):
+    node = self.parse_or()
+    if self.peek() is not None:
+      raise ValueError('Unexpected token: ' + str(self.peek()))
+    return node
+
+  def parse_or(self):
+    return self.parse_binary(self.parse_xor, ('|',))
+
+  def parse_xor(self):
+    return self.parse_binary(self.parse_and, ('^',))
+
+  def parse_and(self):
+    return self.parse_binary(self.parse_shift, ('&',))
+
+  def parse_shift(self):
+    return self.parse_binary(self.parse_add, ('<<', '>>'))
+
+  def parse_add(self):
+    return self.parse_binary(self.parse_multiply, ('+', '-'))
+
+  def parse_multiply(self):
+    return self.parse_binary(self.parse_unary, ('*', '//', '%'))
+
+  def parse_unary(self):
+    token = self.peek()
+    if token in ('+', '-', '~'):
+      op = self.take()
+      return ('u' + op, self.parse_unary())
+    return self.parse_primary()
+
+  def parse_primary(self):
+    token = self.take()
+
+    if isinstance(token, tuple):
+      if token[0] == 'number':
+        return ('number', token[1])
+      if token[0] == 'variable':
+        return ('variable',)
+
+    if token == '(':
+      node = self.parse_or()
+      if self.take() != ')':
+        raise ValueError("Missing closing parenthesis.")
+      return node
+
+    raise ValueError('Expected a number, t, or parenthesized expression.')
+
+
+def evaluate_bytebeat(node, t):
+  op = node[0]
+
+  if op == 'number':
+    return node[1]
+  if op == 'variable':
+    return t
+
+  if op == 'u+':
+    return evaluate_bytebeat(node[1], t)
+  if op == 'u-':
+    return -evaluate_bytebeat(node[1], t)
+  if op == 'u~':
+    return ~evaluate_bytebeat(node[1], t)
+
+  left = evaluate_bytebeat(node[1], t)
+  right = evaluate_bytebeat(node[2], t)
+
+  if op == '+':
+    return left + right
+  if op == '-':
+    return left - right
+  if op == '*':
+    return left * right
+  if op == '//':
+    if right == 0:
+      raise ValueError('Integer division by zero in custom expression.')
+    return left // right
+  if op == '%':
+    if right == 0:
+      raise ValueError('Modulo by zero in custom expression.')
+    return left % right
+  if op == '&':
+    return left & right
+  if op == '|':
+    return left | right
+  if op == '^':
+    return left ^ right
+  if op == '<<' or op == '>>':
+    if right < 0 or right > 31:
+      raise ValueError('Shift count must be between 0 and 31.')
+    if op == '<<':
+      return left << right
+    return left >> right
+
+  raise ValueError('Unsupported operation in custom expression.')
+
+
 def bytebeat_value(t, formula):
   if formula == 1:
     return ((t * 5) & (t >> 7)) | ((t * 3) & (t >> 10))
@@ -16,9 +201,18 @@ def bytebeat_value(t, formula):
   else:
     return (t * ((t >> 5) | (t >> 8)))
 
-def generateBytebeat(formula, clock_rate, bits, volume, duration_ms):
+
+def generateBytebeat(formula, custom_expression, clock_rate, bits, volume, duration_ms):
   if EditorSample.SampleRate <= 0:
     return
+
+  custom_tree = None
+  if formula == 7:
+    try:
+      custom_tree = BytebeatFormulaParser(custom_expression).parse()
+    except Exception as error:
+      Utils.ShowMessage('Custom formula error: ' + str(error))
+      return
 
   if EditorSample.Length <= 0:
     EditorSample.Length = max(1, round(EditorSample.MSToSamples(duration_ms)))
@@ -39,31 +233,41 @@ def generateBytebeat(formula, clock_rate, bits, volume, duration_ms):
   volume = max(0.0, min(1.0, volume))
   clock_ratio = clock_rate / sample_rate
 
-  for i in range(count):
-    if i % 10000 == 0:
-      Utils.ProgressMsg('Running bytebeat machine', i, count)
+  try:
+    for i in range(count):
+      if i % 10000 == 0:
+        Utils.ProgressMsg('Running bytebeat machine', i, count)
 
-    t = int(i * clock_ratio)
-    raw = bytebeat_value(t, formula) & 255
+      t = int(i * clock_ratio)
+      if formula == 7:
+        raw = evaluate_bytebeat(custom_tree, t) & 255
+      else:
+        raw = bytebeat_value(t, formula) & 255
 
-    if shift > 0:
-      raw = (raw >> shift) << shift
+      if shift > 0:
+        raw = (raw >> shift) << shift
 
-    value = ((raw / 127.5) - 1.0) * volume
-    for c in range(EditorSample.NumChans):
-      EditorSample.SetSampleAt(x1 + i, c, value)
+      value = ((raw / 127.5) - 1.0) * volume
+      for c in range(EditorSample.NumChans):
+        EditorSample.SetSampleAt(x1 + i, c, value)
+  except Exception as error:
+    Utils.ShowMessage('Bytebeat stopped: ' + str(error))
+
 
 def createDialog():
-  form = ScriptDialog('Bytebeat Machine', 'A tiny algorithmic sound machine. Each formula turns an integer counter into an 8-bit waveform.')
-  form.AddInputCombo('Formula', 'Classic Modulation,Arcade Interference,Metallic Pulse,Rave Logic,Fractal Shift,Digital Bass,Bitwise Noise', 0)
+  form = ScriptDialog('Bytebeat Machine', 'Algorithmic 8-bit sound. Choose a preset or enter your own expression using t as the clock counter.')
+  form.AddInputCombo('Formula', 'Classic Modulation,Arcade Interference,Metallic Pulse,Rave Logic,Fractal Shift,Digital Bass,Bitwise Noise,Custom Expression', 0)
+  form.AddInputText('Custom expression', '(t * (t >> 5 | t >> 8)) & 255', 'Use t, integer numbers, parentheses, + - * // % & | ^ << >> and ~.')
   form.AddInputKnob('Byte clock (Hz)', 8000, 100, 22050)
   form.AddInputKnobInt('Output bits', 8, 1, 8)
   form.AddInputKnob('Volume', 0.7, 0, 1)
   form.AddInputKnob('Duration (ms, empty sample)', 5000, 100, 30000)
   return form
 
+
 def apply(form):
   generateBytebeat(round(form.GetInputValue('Formula')),
+                   form.GetInputValue('Custom expression'),
                    form.GetInputValue('Byte clock (Hz)'),
                    round(form.GetInputValue('Output bits')),
                    form.GetInputValue('Volume'),
