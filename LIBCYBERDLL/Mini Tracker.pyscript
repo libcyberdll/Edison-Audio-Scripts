@@ -193,14 +193,6 @@ def render_tracker(preset, key, octave, scale_index, bpm, bars,
 
   for bar in range(bars):
     chord_degree = progression[bar % len(progression)]
-    chord_root = scale_degree_midi(root_midi, chord_degree, scale)
-    chord_midis = [
-      chord_root,
-      chord_root + scale[(chord_degree + 2) % len(scale)] - scale[chord_degree % len(scale)],
-      chord_root + scale[(chord_degree + 4) % len(scale)] - scale[chord_degree % len(scale)]
-    ]
-
-    # Correct chord voicing when a scale degree crosses an octave.
     chord_midis = [
       scale_degree_midi(root_midi, chord_degree, scale),
       scale_degree_midi(root_midi, chord_degree + 2, scale),
@@ -315,8 +307,15 @@ def render_tracker(preset, key, octave, scale_index, bpm, bars,
             right = 1.0
           elif right < -1.0:
             right = -1.0
-          EditorSample.SetSampleAt(x1 + global_position + j, 0, left)
-          EditorSample.SetSampleAt(x1 + global_position + j, 1, right)
+
+          for c in range(EditorSample.NumChans):
+            if c == 0:
+              output = left
+            elif c == 1:
+              output = right
+            else:
+              output = (left + right) * 0.5
+            EditorSample.SetSampleAt(x1 + global_position + j, c, output)
 
       global_position += step_length
       bar_position += step_length
