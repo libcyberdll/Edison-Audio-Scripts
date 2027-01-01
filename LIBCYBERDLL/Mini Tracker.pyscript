@@ -392,7 +392,7 @@ def render_tracker(preset, key, octave, scale_index, bpm, bars,
 
 def createDialog():
   form = ScriptDialog('Mini Tracker', 'A small four-part tracker-style pattern renderer. Each bar contains 16 steps. Optional patterns use semitone offsets from the root note.')
-  form.AddInputCombo('Pattern preset', 'Straight 8-bit,Sparse Pulse,Arpeggiated Pattern,Driving Beat,Ambient Pattern', 0)
+  form.AddInputCombo('Pattern preset', 'Neon Backbeat,Offbeat Circuit,Arpeggio Run,Breakbeat Drive,Clockwork Drift', 0)
   form.AddInputCombo('Key', 'C,C#,D,D#,E,F,F#,G,G#,A,A#,B', 0)
   form.AddInputKnobInt('Root octave', 3, 1, 6)
   form.AddInputCombo('Scale', 'Major,Natural Minor,Phrygian,Minor Pentatonic,Major Pentatonic', 1)
@@ -409,7 +409,7 @@ def createDialog():
 
 
 def apply(form):
-  render_tracker(round(form.GetInputValue('Arrangement')),
+  render_tracker(round(form.GetInputValue('Pattern preset')),
                  round(form.GetInputValue('Key')),
                  round(form.GetInputValue('Root octave')),
                  round(form.GetInputValue('Scale')),
