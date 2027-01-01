@@ -1,0 +1,467 @@
+from enveditor import *
+import math
+
+SCALES = [
+  [0, 2, 4, 5, 7, 9, 11],
+  [0, 2, 3, 5, 7, 8, 10],
+  [0, 1, 3, 5, 7, 8, 10],
+  [0, 3, 5, 7, 10],
+  [0, 2, 4, 7, 9]
+]
+
+MELODIES = [
+  [0, 4, 2, 4, 7, 4, 2, 4, 0, 4, 2, 4, 7, 9, 7, 4],
+  [0, -1, 3, -1, 5, -1, 3, -1, 0, -1, 6, -1, 5, -1, 3, -1],
+  [0, 2, 4, 2, 5, 4, 2, 1, 0, 2, 4, 5, 7, 5, 4, 2],
+  [0, 0, 7, 0, 3, 0, 5, 7, 0, 0, 10, 7, 5, 3, 2, 0],
+  [0, -1, 2, -1, 4, -1, 6, -1, 4, -1, 2, -1, 1, -1, 2, -1]
+]
+
+BASSES = [
+  [0, -1, -1, -1, 0, -1, 4, -1, 5, -1, -1, -1, 3, -1, 4, -1],
+  [0, -1, -1, 0, -1, -1, 5, -1, 3, -1, -1, 3, 5, -1, 3, -1],
+  [0, -1, 4, -1, 5, -1, 4, -1, 0, -1, 4, -1, 2, -1, 4, -1],
+  [0, -1, 0, -1, 0, -1, 5, -1, 0, -1, 0, -1, 3, 5, 3, -1],
+  [0, -1, -1, -1, 5, -1, -1, -1, 3, -1, -1, -1, 4, -1, -1, -1]
+]
+
+DRUMS = [
+  ['K','H','H','H','S','H','H','H','K','H','H','H','S','H','H','H'],
+  ['K','H','H','H','H','H','S','H','K','H','H','H','S','H','H','H'],
+  ['K','H','H','H','S','H','H','H','K','H','H','H','S','H','H','H'],
+  ['K','H','K','H','S','H','K','H','K','H','K','H','S','H','H','O'],
+  ['K','H','H','O','H','H','S','H','K','H','H','O','H','H','S','H']
+]
+
+PROGRESSIONS = [
+  [0, 4, 5, 3],
+  [0, 5, 3, 4],
+  [0, 3, 4, 0],
+  [0, 0, 5, 4],
+  [0, 5, 3, 4]
+]
+
+CHORD_INTERVALS = {
+  'maj': [0, 4, 7],
+  'min': [0, 3, 7],
+  'dim': [0, 3, 6],
+  'aug': [0, 4, 8],
+  'sus2': [0, 2, 7],
+  'sus4': [0, 5, 7],
+  '7': [0, 4, 7, 10],
+  'maj7': [0, 4, 7, 11],
+  'min7': [0, 3, 7, 10],
+  'power': [0, 7, 12]
+}
+
+
+def parse_note_override(text, fallback):
+  text = str(text).strip()
+  if len(text) == 0:
+    return fallback, False
+
+  text = text.replace(',', ' ')
+  text = text.replace('|', ' ')
+  tokens = text.split()
+  if len(tokens) == 0:
+    return fallback, False
+  if len(tokens) > 16:
+    raise ValueError('A one-bar note pattern can contain at most 16 steps.')
+
+  values = []
+  for token in tokens:
+    if token == '.' or token.lower() == 'r' or token == '-':
+      values.append(None)
+    else:
+      try:
+        value = int(token)
+      except:
+        raise ValueError("Use semitone numbers or '.' for rests.")
+      if value < -36 or value > 36:
+        raise ValueError('Custom note offsets must be between -36 and 36 semitones.')
+      values.append(value)
+
+  result = []
+  for i in range(16):
+    result.append(values[i % len(values)])
+  return result, True
+
+
+def parse_drum_override(text, fallback):
+  text = str(text).strip()
+  if len(text) == 0:
+    return fallback
+
+  text = text.replace(',', ' ')
+  text = text.replace('|', ' ')
+  tokens = text.upper().split()
+  if len(tokens) == 0:
+    return fallback
+  if len(tokens) > 16:
+    raise ValueError('A one-bar drum pattern can contain at most 16 steps.')
+
+  allowed = ('K', 'S', 'H', 'O', '.')
+  for token in tokens:
+    if token not in allowed:
+      raise ValueError('Drum steps must be K, S, H, O, or .')
+
+  result = []
+  for i in range(16):
+    result.append(tokens[i % len(tokens)])
+  return result
+
+
+def parse_chord_override(text, fallback):
+  text = str(text).strip()
+  if len(text) == 0:
+    return [(degree, 'scale', 0) for degree in fallback], False
+
+  text = text.replace(',', ' ')
+  text = text.replace('|', ' ')
+  tokens = text.split()
+  if len(tokens) == 0:
+    return [(degree, 'scale', 0) for degree in fallback], False
+  if len(tokens) > 32:
+    raise ValueError('A chord progression can contain at most 32 chords.')
+
+  result = []
+  for token in tokens:
+    parts = token.split(':')
+    if len(parts) < 2 or len(parts) > 3:
+      raise ValueError("Use chord tokens such as 0:maj or 7:min:1.")
+
+    try:
+      root_offset = int(parts[0])
+    except:
+      raise ValueError('Chord roots must be semitone offsets from the selected key.')
+
+    if root_offset < -24 or root_offset > 24:
+      raise ValueError('Chord root offsets must be between -24 and 24 semitones.')
+
+    quality = parts[1].lower()
+    if quality not in CHORD_INTERVALS:
+      raise ValueError('Unknown chord quality: ' + quality)
+
+    inversion = 0
+    if len(parts) == 3:
+      try:
+        inversion = int(parts[2])
+      except:
+        raise ValueError('Chord inversions must be whole numbers.')
+
+    if inversion < 0 or inversion >= len(CHORD_INTERVALS[quality]):
+      raise ValueError('Inversion for ' + quality + ' must be between 0 and ' +
+                       str(len(CHORD_INTERVALS[quality]) - 1) + '.')
+
+    result.append((root_offset, quality, inversion))
+
+  return result, True
+
+
+def note_frequency(midi_note):
+  return 440.0 * math.pow(2.0, (float(midi_note) - 69.0) / 12.0)
+
+
+def scale_degree_midi(root_midi, degree, scale):
+  length = len(scale)
+  octave = degree // length
+  index = degree % length
+  return root_midi + octave * 12 + scale[index]
+
+
+def oscillator(phase, waveform):
+  phase = phase % 1.0
+  if waveform == 0:
+    return 1.0 if phase < 0.5 else -1.0
+  elif waveform == 1:
+    return 1.0 - 4.0 * abs(phase - 0.5)
+  elif waveform == 2:
+    return phase * 2.0 - 1.0
+  return math.sin(phase * 2.0 * math.pi)
+
+
+def envelope(position, gate, attack, release):
+  if position >= gate:
+    return 0.0
+  if attack > 0 and position < attack:
+    return float(position) / float(attack)
+  remaining = gate - position
+  if release > 0 and remaining < release:
+    return float(remaining) / float(release)
+  return 1.0
+
+
+def render_tracker(preset, key, octave, scale_index, bpm, bars,
+                   swing_percent, waveform, master_volume,
+                   lead_volume, bass_volume, chord_volume, drum_volume,
+                   lead_override, bass_override, drum_override,
+                   chord_override):
+  if EditorSample.SampleRate <= 0:
+    Utils.ShowMessage('The sample rate is not available.')
+    return
+
+  try:
+    if preset < 0 or preset > 5:
+      preset = 0
+
+    if preset == 5:
+      default_melody = [None] * 16
+      default_bass = [None] * 16
+      default_drums = ['.'] * 16
+      default_progression = []
+    else:
+      default_melody = MELODIES[preset]
+      default_bass = BASSES[preset]
+      default_drums = DRUMS[preset]
+      default_progression = PROGRESSIONS[preset]
+
+    melody, melody_custom = parse_note_override(lead_override, default_melody)
+    bass, bass_custom = parse_note_override(bass_override, default_bass)
+    drums = parse_drum_override(drum_override, default_drums)
+    progression, custom_chords = parse_chord_override(chord_override, default_progression)
+
+    if preset == 5:
+      if (len(str(lead_override).strip()) == 0 and
+          len(str(bass_override).strip()) == 0 and
+          len(str(drum_override).strip()) == 0 and
+          len(str(chord_override).strip()) == 0):
+        raise ValueError('Custom is selected, but all pattern fields are empty.')
+  except Exception as error:
+    Utils.ShowMessage('Pattern error: ' + str(error))
+    return
+
+  scale = SCALES[scale_index]
+  root_midi = (octave + 1) * 12 + key
+  sr = float(EditorSample.SampleRate)
+  bpm = max(40.0, min(240.0, bpm))
+  bars = max(1, min(16, int(bars)))
+  swing = max(0.0, min(0.50, swing_percent / 100.0))
+  master_volume = max(0.0, min(1.0, master_volume))
+  lead_volume = max(0.0, min(100.0, lead_volume)) / 100.0
+  bass_volume = max(0.0, min(100.0, bass_volume)) / 100.0
+  chord_volume = max(0.0, min(100.0, chord_volume)) / 100.0
+  drum_volume = max(0.0, min(100.0, drum_volume)) / 100.0
+
+  base_step = sr * 60.0 / bpm / 4.0
+  step_lengths = []
+  for step in range(16):
+    if step % 2 == 0:
+      length = max(1, int(round(base_step * (1.0 + swing))))
+    else:
+      length = max(1, int(round(base_step * (1.0 - swing))))
+    step_lengths.append(length)
+
+  bar_length = sum(step_lengths)
+  total_samples = bar_length * bars
+
+  create_new_sample = EditorSample.Length <= 0
+  if create_new_sample:
+    x1 = 0
+  else:
+    x1 = Editor.SelectionStartS
+    available = Editor.SelectionEndS - x1 + 1
+    if available < total_samples:
+      Utils.ShowMessage('The selection is too short. Select at least ' +
+                        str(total_samples) + ' samples for this pattern.')
+      return
+
+  max_frequency = sr * 0.45
+  attack_samples = max(1, int(sr * 0.004))
+  lead_release = max(1, int(sr * 0.012))
+  bass_release = max(1, int(sr * 0.020))
+  chord_attack = max(1, int(sr * 0.025))
+  chord_release = max(1, int(sr * 0.080))
+
+  noise_register = 0xACE1
+  global_position = 0
+
+  if create_new_sample:
+    EditorSample.Length = total_samples
+
+  for bar in range(bars):
+    if len(progression) > 0:
+      chord_root, chord_quality, inversion = progression[bar % len(progression)]
+
+      if custom_chords:
+        intervals = CHORD_INTERVALS[chord_quality]
+        voiced_intervals = intervals[inversion:] + [value + 12 for value in intervals[:inversion]]
+        chord_midis = [root_midi + chord_root + value for value in voiced_intervals]
+      else:
+        chord_midis = [
+          scale_degree_midi(root_midi, chord_root, scale),
+          scale_degree_midi(root_midi, chord_root + 2, scale),
+          scale_degree_midi(root_midi, chord_root + 4, scale)
+        ]
+    else:
+      chord_midis = []
+
+    chord_frequencies = []
+    for midi in chord_midis:
+      frequency = min(max_frequency, max(1.0, note_frequency(midi)))
+      chord_frequencies.append(frequency)
+
+    chord_phases = [0.0] * len(chord_frequencies)
+    chord_voice_gain = (0.165 * chord_volume) / float(max(1, len(chord_frequencies)))
+    bar_position = 0
+
+    Utils.ProgressMsg('Rendering tracker pattern', bar, bars)
+
+    for step in range(16):
+      step_length = step_lengths[step]
+      lead_note = melody[step]
+      bass_note = bass[step]
+
+      if lead_note is None:
+        lead_frequency = 0.0
+      elif melody_custom:
+        lead_frequency = note_frequency(root_midi + lead_note + 12)
+      else:
+        lead_frequency = note_frequency(
+          scale_degree_midi(root_midi, lead_note, scale) + 12)
+
+      if bass_note is None:
+        bass_frequency = 0.0
+      elif bass_custom:
+        bass_frequency = note_frequency(root_midi + bass_note - 24)
+      else:
+        bass_frequency = note_frequency(
+          scale_degree_midi(root_midi, bass_note, scale) - 24)
+
+      if lead_frequency > max_frequency:
+        lead_frequency = max_frequency
+      if bass_frequency > max_frequency:
+        bass_frequency = max_frequency
+
+      lead_phase = 0.0
+      bass_phase = 0.0
+      lead_step = lead_frequency / sr
+      bass_step = bass_frequency / sr
+      lead_gate = int(step_length * 0.86)
+      bass_gate = int(step_length * 0.92)
+      drum = drums[step]
+
+      for j in range(step_length):
+        lead_value = 0.0
+        bass_value = 0.0
+        chord_value = 0.0
+        drum_value = 0.0
+
+        if lead_frequency > 0.0:
+          env = envelope(j, lead_gate, attack_samples, lead_release)
+          lead_value = oscillator(lead_phase, waveform) * env * 0.24 * lead_volume
+          lead_phase = (lead_phase + lead_step) % 1.0
+
+        if bass_frequency > 0.0:
+          env = envelope(j, bass_gate, attack_samples, bass_release)
+          bass_value = oscillator(bass_phase, waveform) * env * 0.30 * bass_volume
+          bass_phase = (bass_phase + bass_step) % 1.0
+
+        chord_env = envelope(bar_position + j, bar_length,
+                             chord_attack, chord_release)
+        for voice in range(len(chord_frequencies)):
+          chord_value += oscillator(chord_phases[voice], 1) * chord_voice_gain
+          chord_phases[voice] = (chord_phases[voice] +
+                                 chord_frequencies[voice] / sr) % 1.0
+        chord_value *= chord_env
+
+        local_time = float(j) / sr
+        noise_register = ((noise_register >> 1) ^
+                          (0xB400 if (noise_register & 1) else 0)) & 0xFFFF
+        noise_value = 1.0 if (noise_register & 1) else -1.0
+
+        if drum == 'K':
+          kick_frequency = 48.0 + 105.0 * math.exp(-local_time * 32.0)
+          drum_value = math.sin(2.0 * math.pi * kick_frequency * local_time)
+          drum_value *= math.exp(-local_time * 24.0) * 0.36
+        elif drum == 'S':
+          drum_value = (noise_value * math.exp(-local_time * 42.0) * 0.22 +
+                        math.sin(2.0 * math.pi * 185.0 * local_time) *
+                        math.exp(-local_time * 32.0) * 0.15)
+        elif drum == 'H':
+          drum_value = noise_value * math.exp(-local_time * 115.0) * 0.105
+        elif drum == 'O':
+          drum_value = noise_value * math.exp(-local_time * 24.0) * 0.12
+
+        drum_value *= drum_volume
+        left = (lead_value * 0.90 + bass_value * 0.95 +
+                chord_value * 0.90 + drum_value)
+        right = (lead_value + bass_value * 0.95 +
+                 chord_value + drum_value)
+
+        if EditorSample.NumChans == 1:
+          output = (left + right) * 0.5 * master_volume
+          if output > 1.0:
+            output = 1.0
+          elif output < -1.0:
+            output = -1.0
+          EditorSample.SetSampleAt(x1 + global_position + j, 0, output)
+        else:
+          left *= master_volume
+          right *= master_volume
+          if left > 1.0:
+            left = 1.0
+          elif left < -1.0:
+            left = -1.0
+          if right > 1.0:
+            right = 1.0
+          elif right < -1.0:
+            right = -1.0
+
+          for c in range(EditorSample.NumChans):
+            if c == 0:
+              output = left
+            elif c == 1:
+              output = right
+            else:
+              output = (left + right) * 0.5
+            EditorSample.SetSampleAt(x1 + global_position + j, c, output)
+
+      global_position += step_length
+      bar_position += step_length
+
+
+def createDialog():
+  usage = "USAGE: Select a preset or Custom. Notes are semitone offsets from the selected key: 0=root, 7=fifth; . = rest. Drums: K=kick, S=snare, H=closed hat, O=open hat, .=rest. Chords: root:quality[:inversion] per bar, e.g. 0:maj 9:min:1 7:7. Chord qualities: maj, min, dim, aug, sus2, sus4, 7, maj7, min7, power. Custom leaves blank parts silent. Lead, bass and drum patterns repeat every 16 steps."
+  form = ScriptDialog('Micro Groovebox', usage)
+  form.AddInputCombo('Pattern preset', 'Neon Backbeat,Late Snare Pulse,Arpeggio Run,Breakbeat Drive,Offbeat Shuffle,Custom', 0)
+  form.AddInputCombo('Key', 'C,C#,D,D#,E,F,F#,G,G#,A,A#,B', 0)
+  form.AddInputKnobInt('Root octave', 3, 1, 6)
+  form.AddInputCombo('Scale', 'Major,Natural Minor,Phrygian,Minor Pentatonic,Major Pentatonic', 1)
+  form.AddInputKnob('Tempo (BPM)', 125, 40, 240)
+  form.AddInputKnobInt('Bars', 4, 1, 16)
+  form.AddInputKnob('Swing (%)', 12, 0, 50)
+  form.AddInputCombo('Instrument waveform', 'Pulse,Triangle,Saw,Sine', 0)
+
+  form.addGroup('Mixing')
+  form.AddInputKnob('Lead', 80, 0, 100)
+  form.AddInputKnob('Bass', 80, 0, 100)
+  form.AddInputKnob('Chords', 70, 0, 100)
+  form.AddInputKnob('Drums', 80, 0, 100)
+  form.endGroup()
+  form.AddInputKnob('Master volume', 0.75, 0, 1)
+
+  form.AddInputText('Lead pattern', '', 'Optional: semitone offsets, e.g. 0 7 12 7 5 3 7 5. A period is a rest.')
+  form.AddInputText('Bass pattern', '', 'Optional: semitone offsets, e.g. -12 . -12 . 0 . 7 .')
+  form.AddInputText('Drum pattern', '', 'Optional: K=kick, S=snare, H=closed hat, O=open hat, .=rest.')
+  form.AddInputText('Chord progression', '', 'Optional: one chord per bar, e.g. 0:maj 9:min:1 5:maj 7:7.')
+  return form
+
+
+def apply(form):
+  render_tracker(round(form.GetInputValue('Pattern preset')),
+                 round(form.GetInputValue('Key')),
+                 round(form.GetInputValue('Root octave')),
+                 round(form.GetInputValue('Scale')),
+                 form.GetInputValue('Tempo (BPM)'),
+                 round(form.GetInputValue('Bars')),
+                 form.GetInputValue('Swing (%)'),
+                 round(form.GetInputValue('Instrument waveform')),
+                 form.GetInputValue('Master volume'),
+                 form.GetInputValue('Mixing: Lead'),
+                 form.GetInputValue('Mixing: Bass'),
+                 form.GetInputValue('Mixing: Chords'),
+                 form.GetInputValue('Mixing: Drums'),
+                 form.GetInputValue('Lead pattern'),
+                 form.GetInputValue('Bass pattern'),
+                 form.GetInputValue('Drum pattern'),
+                 form.GetInputValue('Chord progression'))
