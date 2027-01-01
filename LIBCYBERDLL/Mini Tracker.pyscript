@@ -41,6 +41,19 @@ PROGRESSIONS = [
   [0, 5, 3, 4]
 ]
 
+CHORD_INTERVALS = {
+  'maj': [0, 4, 7],
+  'min': [0, 3, 7],
+  'dim': [0, 3, 6],
+  'aug': [0, 4, 8],
+  'sus2': [0, 2, 7],
+  'sus4': [0, 5, 7],
+  '7': [0, 4, 7, 10],
+  'maj7': [0, 4, 7, 11],
+  'min7': [0, 3, 7, 10],
+  'power': [0, 7, 12]
+}
+
 
 def parse_note_override(text, fallback):
   text = str(text).strip()
@@ -98,6 +111,53 @@ def parse_drum_override(text, fallback):
   return result
 
 
+def parse_chord_override(text, fallback):
+  text = str(text).strip()
+  if len(text) == 0:
+    return [(degree, 'scale', 0) for degree in fallback], False
+
+  text = text.replace(',', ' ')
+  text = text.replace('|', ' ')
+  tokens = text.split()
+  if len(tokens) == 0:
+    return [(degree, 'scale', 0) for degree in fallback], False
+  if len(tokens) > 32:
+    raise ValueError('A chord progression can contain at most 32 chords.')
+
+  result = []
+  for token in tokens:
+    parts = token.split(':')
+    if len(parts) < 2 or len(parts) > 3:
+      raise ValueError("Use chord tokens such as 0:maj or 7:min:1.")
+
+    try:
+      root_offset = int(parts[0])
+    except:
+      raise ValueError('Chord roots must be semitone offsets from the selected key.')
+
+    if root_offset < -24 or root_offset > 24:
+      raise ValueError('Chord root offsets must be between -24 and 24 semitones.')
+
+    quality = parts[1].lower()
+    if quality not in CHORD_INTERVALS:
+      raise ValueError('Unknown chord quality: ' + quality)
+
+    inversion = 0
+    if len(parts) == 3:
+      try:
+        inversion = int(parts[2])
+      except:
+        raise ValueError('Chord inversions must be whole numbers.')
+
+    if inversion < 0 or inversion >= len(CHORD_INTERVALS[quality]):
+      raise ValueError('Inversion for ' + quality + ' must be between 0 and ' +
+                       str(len(CHORD_INTERVALS[quality]) - 1) + '.')
+
+    result.append((root_offset, quality, inversion))
+
+  return result, True
+
+
 def note_frequency(midi_note):
   return 440.0 * math.pow(2.0, (float(midi_note) - 69.0) / 12.0)
 
@@ -133,7 +193,8 @@ def envelope(position, gate, attack, release):
 
 def render_tracker(preset, key, octave, scale_index, bpm, bars,
                    swing_percent, waveform, master_volume,
-                   lead_override, bass_override, drum_override):
+                   lead_override, bass_override, drum_override,
+                   chord_override):
   if EditorSample.SampleRate <= 0:
     Utils.ShowMessage('The sample rate is not available.')
     return
@@ -142,6 +203,7 @@ def render_tracker(preset, key, octave, scale_index, bpm, bars,
     melody, melody_custom = parse_note_override(lead_override, MELODIES[preset])
     bass, bass_custom = parse_note_override(bass_override, BASSES[preset])
     drums = parse_drum_override(drum_override, DRUMS[preset])
+    progression, custom_chords = parse_chord_override(chord_override, PROGRESSIONS[preset])
   except Exception as error:
     Utils.ShowMessage('Pattern error: ' + str(error))
     return
@@ -184,7 +246,6 @@ def render_tracker(preset, key, octave, scale_index, bpm, bars,
   chord_attack = max(1, int(sr * 0.025))
   chord_release = max(1, int(sr * 0.080))
 
-  progression = PROGRESSIONS[preset]
   noise_register = 0xACE1
   global_position = 0
 
@@ -192,18 +253,26 @@ def render_tracker(preset, key, octave, scale_index, bpm, bars,
     EditorSample.Length = total_samples
 
   for bar in range(bars):
-    chord_degree = progression[bar % len(progression)]
-    chord_midis = [
-      scale_degree_midi(root_midi, chord_degree, scale),
-      scale_degree_midi(root_midi, chord_degree + 2, scale),
-      scale_degree_midi(root_midi, chord_degree + 4, scale)
-    ]
+    chord_root, chord_quality, inversion = progression[bar % len(progression)]
+
+    if custom_chords:
+      intervals = CHORD_INTERVALS[chord_quality]
+      voiced_intervals = intervals[inversion:] + [value + 12 for value in intervals[:inversion]]
+      chord_midis = [root_midi + chord_root + value for value in voiced_intervals]
+    else:
+      chord_midis = [
+        scale_degree_midi(root_midi, chord_root, scale),
+        scale_degree_midi(root_midi, chord_root + 2, scale),
+        scale_degree_midi(root_midi, chord_root + 4, scale)
+      ]
+
     chord_frequencies = []
     for midi in chord_midis:
-      frequency = min(max_frequency, note_frequency(midi))
+      frequency = min(max_frequency, max(1.0, note_frequency(midi)))
       chord_frequencies.append(frequency)
 
-    chord_phases = [0.0, 0.0, 0.0]
+    chord_phases = [0.0] * len(chord_frequencies)
+    chord_voice_gain = 0.165 / float(max(1, len(chord_frequencies)))
     bar_position = 0
 
     Utils.ProgressMsg('Rendering tracker pattern', bar, bars)
@@ -260,8 +329,8 @@ def render_tracker(preset, key, octave, scale_index, bpm, bars,
 
         chord_env = envelope(bar_position + j, bar_length,
                              chord_attack, chord_release)
-        for voice in range(3):
-          chord_value += oscillator(chord_phases[voice], 1) * 0.055
+        for voice in range(len(chord_frequencies)):
+          chord_value += oscillator(chord_phases[voice], 1) * chord_voice_gain
           chord_phases[voice] = (chord_phases[voice] +
                                  chord_frequencies[voice] / sr) % 1.0
         chord_value *= chord_env
@@ -323,7 +392,7 @@ def render_tracker(preset, key, octave, scale_index, bpm, bars,
 
 def createDialog():
   form = ScriptDialog('Mini Tracker', 'A small four-part tracker-style pattern renderer. Each bar contains 16 steps. Optional patterns use semitone offsets from the root note.')
-  form.AddInputCombo('Arrangement', 'Arcade Runner,Dungeon Crawl,Chip Waltz,Boss Level,Dream Circuit', 0)
+  form.AddInputCombo('Pattern preset', 'Straight 8-bit,Sparse Pulse,Arpeggiated Pattern,Driving Beat,Ambient Pattern', 0)
   form.AddInputCombo('Key', 'C,C#,D,D#,E,F,F#,G,G#,A,A#,B', 0)
   form.AddInputKnobInt('Root octave', 3, 1, 6)
   form.AddInputCombo('Scale', 'Major,Natural Minor,Phrygian,Minor Pentatonic,Major Pentatonic', 1)
@@ -335,6 +404,7 @@ def createDialog():
   form.AddInputText('Lead pattern override', '', 'Optional: 16 semitone offsets, separated by spaces. 0=root, 7=fifth, . = rest.')
   form.AddInputText('Bass pattern override', '', 'Optional: semitone offsets. -12 = octave below root, 0 = root, . = rest.')
   form.AddInputText('Drum pattern override', '', 'Optional: K=kick, S=snare, H=hat, O=open hat, .=rest.')
+  form.AddInputText('Chord progression override', '', 'Optional: one chord per bar. Use root semitones from the selected key, e.g. 0:maj 9:min 5:maj 7:7. Add inversion: 0:maj:0 9:min:1.')
   return form
 
 
@@ -350,4 +420,5 @@ def apply(form):
                  form.GetInputValue('Master volume'),
                  form.GetInputValue('Lead pattern override'),
                  form.GetInputValue('Bass pattern override'),
-                 form.GetInputValue('Drum pattern override'))
+                 form.GetInputValue('Drum pattern override'),
+                 form.GetInputValue('Chord progression override'))
