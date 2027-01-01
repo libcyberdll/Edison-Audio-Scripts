@@ -4,7 +4,7 @@ A collection of Python scripts for Image-Line's Edison audio editor.
 
 ## Custom Scripts
 
-The `LIBCYBERDLL` directory contains custom scripts created for this repository. It includes synthesizers, sequenced instruments, sound generators, and audio effects.
+The `LIBCYBERDLL\` directory contains custom scripts created for this repository. It includes synthesizers, sequenced instruments, sound generators, and audio effects.
 
 Some of the featured creations include **Acid Circuit**, **Micro Groovebox**, **FM Synth**, **Bytebeat Machine**, and **LFSR Chiptune Noise**.
 
