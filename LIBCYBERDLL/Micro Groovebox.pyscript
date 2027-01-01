@@ -194,7 +194,7 @@ def envelope(position, gate, attack, release):
 def render_tracker(preset, key, octave, scale_index, bpm, bars,
                    swing_percent, waveform, master_volume,
                    lead_volume, bass_volume, chord_volume, drum_volume,
-                   lead_override, bass_override, drum_override,
+                   hihat_volume, lead_override, bass_override, drum_override,
                    chord_override):
   if EditorSample.SampleRate <= 0:
     Utils.ShowMessage('The sample rate is not available.')
@@ -202,30 +202,31 @@ def render_tracker(preset, key, octave, scale_index, bpm, bars,
 
   try:
     if preset < 0 or preset > 5:
-      preset = 0
+      preset = 5
 
     if preset == 5:
       default_melody = [None] * 16
       default_bass = [None] * 16
       default_drums = ['.'] * 16
-      default_progression = []
-    else:
-      default_melody = MELODIES[preset]
-      default_bass = BASSES[preset]
-      default_drums = DRUMS[preset]
-      default_progression = PROGRESSIONS[preset]
+      melody, melody_custom = parse_note_override(lead_override, default_melody)
+      bass, bass_custom = parse_note_override(bass_override, default_bass)
+      drums = parse_drum_override(drum_override, default_drums)
+      progression, custom_chords = parse_chord_override(chord_override, [])
 
-    melody, melody_custom = parse_note_override(lead_override, default_melody)
-    bass, bass_custom = parse_note_override(bass_override, default_bass)
-    drums = parse_drum_override(drum_override, default_drums)
-    progression, custom_chords = parse_chord_override(chord_override, default_progression)
-
-    if preset == 5:
       if (len(str(lead_override).strip()) == 0 and
           len(str(bass_override).strip()) == 0 and
           len(str(drum_override).strip()) == 0 and
           len(str(chord_override).strip()) == 0):
         raise ValueError('Custom is selected, but all pattern fields are empty.')
+    else:
+      # Built-in presets use their own patterns. Text fields are for Custom mode.
+      melody = MELODIES[preset]
+      melody_custom = False
+      bass = BASSES[preset]
+      bass_custom = False
+      drums = DRUMS[preset]
+      progression = [(degree, 'scale', 0) for degree in PROGRESSIONS[preset]]
+      custom_chords = False
   except Exception as error:
     Utils.ShowMessage('Pattern error: ' + str(error))
     return
@@ -241,6 +242,7 @@ def render_tracker(preset, key, octave, scale_index, bpm, bars,
   bass_volume = max(0.0, min(100.0, bass_volume)) / 100.0
   chord_volume = max(0.0, min(100.0, chord_volume)) / 100.0
   drum_volume = max(0.0, min(100.0, drum_volume)) / 100.0
+  hihat_volume = max(0.0, min(100.0, hihat_volume)) / 100.0
 
   base_step = sr * 60.0 / bpm / 4.0
   step_lengths = []
@@ -382,6 +384,8 @@ def render_tracker(preset, key, octave, scale_index, bpm, bars,
         elif drum == 'O':
           drum_value = noise_value * math.exp(-local_time * 24.0) * 0.12
 
+        if drum == 'H' or drum == 'O':
+          drum_value *= hihat_volume
         drum_value *= drum_volume
         left = (lead_value * 0.90 + bass_value * 0.95 +
                 chord_value * 0.90 + drum_value)
@@ -421,9 +425,9 @@ def render_tracker(preset, key, octave, scale_index, bpm, bars,
 
 
 def createDialog():
-  usage = "USAGE: Select a preset or Custom. Notes are semitone offsets from the selected key: 0=root, 7=fifth; . = rest. Drums: K=kick, S=snare, H=closed hat, O=open hat, .=rest. Chords: root:quality[:inversion] per bar, e.g. 0:maj 9:min:1 7:7. Chord qualities: maj, min, dim, aug, sus2, sus4, 7, maj7, min7, power. Custom leaves blank parts silent. Lead, bass and drum patterns repeat every 16 steps."
+  usage = "USAGE: Choose Custom to edit the pattern fields below. Built-in presets ignore those fields. Notes are semitone offsets from the selected key: 0=root, 7=fifth; . = rest. Drum codes: K=kick, S=snare, H=closed hi-hat, O=open hi-hat, .=rest. Chords use root:quality[:inversion] once per bar. Patterns repeat to fill 16 steps; chord progressions repeat for longer arrangements."
   form = ScriptDialog('Micro Groovebox', usage)
-  form.AddInputCombo('Pattern preset', 'Neon Backbeat,Late Snare Pulse,Arpeggio Run,Breakbeat Drive,Offbeat Shuffle,Custom', 0)
+  form.AddInputCombo('Pattern preset', 'Neon Backbeat,Late Snare Pulse,Arpeggio Run,Breakbeat Drive,Offbeat Shuffle,Custom', 5)
   form.AddInputCombo('Key', 'C,C#,D,D#,E,F,F#,G,G#,A,A#,B', 0)
   form.AddInputKnobInt('Root octave', 3, 1, 6)
   form.AddInputCombo('Scale', 'Major,Natural Minor,Phrygian,Minor Pentatonic,Major Pentatonic', 1)
@@ -437,13 +441,14 @@ def createDialog():
   form.AddInputKnob('Bass', 80, 0, 100)
   form.AddInputKnob('Chords', 70, 0, 100)
   form.AddInputKnob('Drums', 80, 0, 100)
+  form.AddInputKnob('Hi-hat', 35, 0, 100)
   form.endGroup()
   form.AddInputKnob('Master volume', 0.75, 0, 1)
 
-  form.AddInputText('Lead pattern', '', 'Optional: semitone offsets, e.g. 0 7 12 7 5 3 7 5. A period is a rest.')
-  form.AddInputText('Bass pattern', '', 'Optional: semitone offsets, e.g. -12 . -12 . 0 . 7 .')
-  form.AddInputText('Drum pattern', '', 'Optional: K=kick, S=snare, H=closed hat, O=open hat, .=rest.')
-  form.AddInputText('Chord progression', '', 'Optional: one chord per bar, e.g. 0:maj 9:min:1 5:maj 7:7.')
+  form.AddInputText('Lead pattern', '0 7 12 7 5 3 7 5', 'Semitone offsets from the selected key. 0=root, 7=fifth, 12=octave; use . for a rest. Up to 16 steps, repeated to fill the bar.')
+  form.AddInputText('Bass pattern', '-12 . -12 . 0 . 7 .', 'Semitone offsets from the selected key. Negative values go below the root; . is a rest. Up to 16 steps, repeated to fill the bar.')
+  form.AddInputText('Drum pattern', 'K H H H S H H H', 'Step codes: K=kick, S=snare, H=closed hi-hat, O=open hi-hat, .=silence. Up to 16 steps, repeated to fill the bar.')
+  form.AddInputText('Chord progression', '0:maj 9:min:1 5:maj 7:7', 'One chord per bar. Format: root semitones:quality:inversion. Example: 0:maj 9:min:1 5:maj 7:7. Qualities: maj, min, dim, aug, sus2, sus4, 7, maj7, min7, power.')
   return form
 
 
@@ -461,6 +466,7 @@ def apply(form):
                  form.GetInputValue('Mixing: Bass'),
                  form.GetInputValue('Mixing: Chords'),
                  form.GetInputValue('Mixing: Drums'),
+                 form.GetInputValue('Mixing: Hi-hat'),
                  form.GetInputValue('Lead pattern'),
                  form.GetInputValue('Bass pattern'),
                  form.GetInputValue('Drum pattern'),
